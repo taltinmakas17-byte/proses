@@ -40,6 +40,12 @@ Adresi ekip arkadaşlarına gönder. Her biri kendi cihazında şöyle kurar:
 
 **Kalibrasyon** sekmesinde her FE-SPL kalibrasyon denemesi ayrı kayıt olarak tutulur: ortam şartları (sıcaklık, nem, ortam, basınç), uç ID, bias, akım setpoint, yazım hızı, doz, ölçülen hat genişliği, sonuç ve SEM/AFM görüntüleri. Doz, akım ve hızdan otomatik hesaplanır: doz [nC/cm] = 10 × I [pA] / v [µm/s]. İstenirse elle değiştirilebilir. Kayıt bir numuneye bağlanabilir. Doz–hat genişliği grafiği numune ve uca göre filtrelenebilir. Tablo CSV olarak indirilebilir.
 
+## Matris kalibrasyon ve SPL log book
+
+- **SPL kalibrasyon → + Kalibrasyon ekle → Matris**: 1×1'den 10×10'a kadar doz matrisi. Satırlarda ve sütunlarda değişecek parametreyi (bias, akım setpoint, yazım hızı) seç, başlangıç ve adım değerlerini gir, "Matrisi bu değerlerle doldur"a bas. Her hücre ayrıca düzenlenebilir. "Sonuçlar" görünümünde her hücreye hat genişliği ve sonuç girilir. Matris hücreleri grafikte kare olarak görünür.
+- Akım setpoint her yerde negatif kaydedilir (20 yazılırsa −20 olur). Doz = 10 × |I| [pA] / v [µm/s] nC/cm.
+- **SPL log book**: Tüm SPL kalibrasyonları ve "FE-SPL yazım" proses adımları, gün gün defter düzeninde. Uç, numune ve türe göre filtrelenebilir, "Yazdır / PDF" ile çıktısı alınabilir.
+
 ## Google Drive senkronu
 
 Ayarlar → **Google Drive'a bağlan**. Bağlanınca her değişiklik birkaç saniye içinde kişinin kendi Google Drive'ındaki gizli uygulama klasörüne (appDataFolder) yedeklenir. Aynı Google hesabıyla bağlanan telefon ve bilgisayarlar birbiriyle senkron olur. Uygulama Drive'daki diğer dosyaları göremez. Kullanılan izin `drive.appdata` (hassas olmayan izin).

@@ -40,7 +40,8 @@ input[type=checkbox]{width:auto;min-height:0}
 .top button{border-color:#1b1600;background:transparent;color:#1b1600}
 .top button.pri{background:#1b1600;color:var(--y)}
 .tools{display:flex;gap:6px;flex-wrap:wrap}
-.tabs{display:flex;gap:4px;padding:0 max(4vw,16px);border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:4px;padding:0 max(4vw,16px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs a{white-space:nowrap;flex:none}
 .tabs a{padding:12px 14px;color:var(--mut);text-decoration:none;border-bottom:3px solid transparent;font-weight:500}
 .tabs a[aria-current=page]{color:var(--ink);border-color:var(--ink)}
 .note{padding:10px max(4vw,16px);background:var(--panel);color:var(--mut);font-size:14px;border-bottom:1px solid var(--line)}
@@ -123,6 +124,34 @@ td.nt{max-width:280px;color:var(--mut)}
 .grp:first-child{border-top:0;margin-top:0;padding-top:0}
 .sync-ok{border-color:#1b1600!important}
 .sync-warn{background:#1b1600!important;color:var(--y)!important}
+.seg{display:flex;gap:18px;flex-wrap:wrap}
+#fK.matrix .sg{display:none!important}#fK:not(.matrix) .mx{display:none!important}
+.gen{width:100%;font-size:14px}.gen td,.gen th{padding:4px 6px;border:0;background:none;cursor:default}.gen input{min-height:38px;padding:6px 8px;font-size:15px}
+.mxtabs{display:flex;gap:6px;margin:4px 0 8px}.mxtabs button{min-height:36px;padding:4px 12px;font-size:14px}.mxtabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table.mxg{border-collapse:separate;border-spacing:4px;width:auto;font-size:13px}
+.mxg th{background:none;font-weight:600;color:var(--mut);padding:2px 4px;cursor:default;text-align:center}
+.mxg td{border:1px solid var(--line);border-radius:8px;padding:6px;vertical-align:top;min-width:118px}
+.mxg td input,.mxg td select{min-height:30px;padding:3px 6px;font-size:14px;margin-bottom:3px}
+.mxg .u{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:center;color:var(--mut);font-size:12px}
+.mxg .dz{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink)}
+.mxg td.r-iyi{background:color-mix(in srgb,var(--ok) 16%,transparent)}.mxg td.r-orta{background:color-mix(in srgb,var(--mid) 18%,transparent)}.mxg td.r-kotu{background:color-mix(in srgb,var(--bad) 16%,transparent)}
+.mxv td{font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.35;white-space:nowrap}
+.mxv td b{font-size:13px}
+.lb{padding:20px max(4vw,16px) 60px}
+.book{max-width:980px;border:1px solid var(--line);border-radius:14px;background:repeating-linear-gradient(var(--bg) 0 31px,color-mix(in srgb,var(--si) 14%,transparent) 31px 32px);position:relative;overflow:hidden}
+.book::before{content:"";position:absolute;top:0;bottom:0;left:104px;width:2px;background:color-mix(in srgb,var(--bad) 55%,transparent)}
+.lday{padding:14px 18px 4px 122px;font-weight:700;font-size:15px;position:relative;background:var(--panel);border-bottom:1px solid var(--line)}
+.lent{display:grid;grid-template-columns:86px minmax(0,1fr);gap:4px 36px;padding:12px 18px;border-bottom:1px dashed var(--line);cursor:pointer;position:relative}
+.lent:hover{background:color-mix(in srgb,var(--y) 8%,transparent)}
+.lent .lt{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--mut)}
+.lent .lt b{display:block;font-size:12px;color:var(--bg);background:var(--si);border-radius:4px;padding:1px 6px;margin-top:4px;width:max-content;font-family:"IBM Plex Sans",sans-serif}
+.lent .lt b.cal{background:var(--ink)}
+.lent h3{margin:0 0 6px;font-size:16px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.lent h3 span{font-weight:400;color:var(--mut);font-size:14px}
+.lent h3 span.res{color:var(--bg);font-size:12px;font-weight:600}
+.lent p{margin:6px 0 0;font-size:14px;white-space:pre-wrap}
+@media(max-width:600px){.book::before{left:14px}.lday{padding-left:28px}.lent{grid-template-columns:1fr;padding-left:28px;gap:4px}}
+@media print{.top,.tabs,.note,.lbbar,#syncBtn{display:none!important}.book{border:0}.lent{break-inside:avoid}body{background:#fff}}
 .linkb{min-height:0;padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;font-size:14px}
 
 dialog{border:1px solid var(--line);border-radius:14px;padding:0;width:min(720px,94vw);background:var(--bg);color:var(--ink)}
@@ -159,7 +188,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <button id="syncBtn" hidden title="Google Drive senkronu"></button>
   </div>
 </header>
-<nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a><a href="#kalibrasyon" id="tabK">Kalibrasyon</a></nav>
+<nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a><a href="#kalibrasyon" id="tabK">SPL kalibrasyon</a><a href="#logbook" id="tabL">SPL log book</a></nav>
 <div class="note" id="note">Defter açılıyor…</div>
 
 <div class="wrap" id="viewS">
@@ -193,6 +222,17 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <div class="legend"><span><i style="background:var(--ok)"></i>İyi</span><span><i style="background:var(--mid)"></i>Orta</span><span><i style="background:var(--bad)"></i>Kötü</span><span><i style="background:var(--si)"></i>Sonuç girilmemiş</span><span>Yatay: doz (nC/cm) · Dikey: hat genişliği (nm)</span></div></div>
   <p class="hint" id="kFigNote"></p>
   <div class="scroll" id="kTbl"></div>
+</section>
+
+<section class="lb" id="viewL" hidden>
+  <div class="cmpbar lbbar">
+    <label style="width:min(200px,100%)">Tür<select id="lType"><option value="">Hepsi</option><option value="cal">Kalibrasyon</option><option value="step">Proses adımı (FE-SPL)</option></select></label>
+    <label style="width:min(200px,100%)">Uç<select id="lTip"><option value="">Tüm uçlar</option></select></label>
+    <label style="width:min(240px,100%)">Numune<select id="lS"><option value="">Tüm numuneler</option></select></label>
+    <button id="lPrint" style="align-self:end">Yazdır / PDF</button>
+    <div class="sum" id="lSum"></div>
+  </div>
+  <div class="book" id="book"></div>
 </section>
 
 <dialog id="dlgS"><form method="dialog" id="fS">
@@ -243,15 +283,27 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <label>Bağıl nem (%)<input name="rh" inputmode="decimal" class="mono"></label>
     <label>Ortam<input name="atmosphere" list="atmList" placeholder="ör. hava, N₂, vakum"></label>
     <label>Basınç<input name="pressure" class="mono" placeholder="ör. 1 atm, 5e-6 mbar"></label>
-    <div class="grp">Yazım parametreleri</div>
-    <label>Bias gerilimi (V)<input name="bias" inputmode="decimal" class="mono"></label>
-    <label>Akım setpoint (pA)<input name="current" inputmode="decimal" class="mono"></label>
-    <label>Yazım hızı (µm/s)<input name="speed" inputmode="decimal" class="mono"></label>
-    <label>Doz (nC/cm)<input name="dose" inputmode="decimal" class="mono"><span class="hint" id="kDoseHint"></span></label>
+    <div class="grp">Kayıt türü</div>
+    <div class="full seg"><label class="chk"><input type="radio" name="mode" value="single" checked> Tek nokta</label><label class="chk"><input type="radio" name="mode" value="matrix"> Matris (doz testi: 3×3, 4×4…)</label></div>
     <label class="full">Desen / test yapısı<input name="pattern" placeholder="ör. 10 hat, 500 nm pitch"></label>
-    <div class="grp">Sonuç</div>
-    <label>Hat genişliği (nm)<input name="linewidth" inputmode="decimal" class="mono"></label>
-    <label>Sonuç<select name="result"><option value="">—</option><option value="iyi">İyi</option><option value="orta">Orta</option><option value="kotu">Kötü</option></select></label>
+    <div class="grp sg">Yazım parametreleri</div>
+    <label class="sg">Bias gerilimi (V)<input name="bias" inputmode="decimal" class="mono"></label>
+    <label class="sg">Akım setpoint (pA)<input name="current" inputmode="text" class="mono" placeholder="ör. -20"><span class="hint">Negatif kaydedilir (20 yazarsan −20 olur).</span></label>
+    <label class="sg">Yazım hızı (µm/s)<input name="speed" inputmode="decimal" class="mono"></label>
+    <label class="sg">Doz (nC/cm)<input name="dose" inputmode="decimal" class="mono"><span class="hint" id="kDoseHint"></span></label>
+    <div class="grp sg">Sonuç</div>
+    <label class="sg">Hat genişliği (nm)<input name="linewidth" inputmode="decimal" class="mono"></label>
+    <label class="sg">Sonuç<select name="result"><option value="">—</option><option value="iyi">İyi</option><option value="orta">Orta</option><option value="kotu">Kötü</option></select></label>
+    <div class="grp mx">Matris</div>
+    <label class="mx">Satır sayısı<select name="mxRows"></select></label>
+    <label class="mx">Sütun sayısı<select name="mxCols"></select></label>
+    <label class="mx">Satırlarda değişen<select name="mxRowP"><option value="bias">Bias gerilimi</option><option value="current">Akım setpoint</option><option value="speed">Yazım hızı</option></select></label>
+    <label class="mx">Sütunlarda değişen<select name="mxColP"><option value="bias">Bias gerilimi</option><option value="current">Akım setpoint</option><option value="speed" selected>Yazım hızı</option></select></label>
+    <div class="full mx"><table class="gen"><thead><tr><th></th><th>Başlangıç</th><th>Adım</th></tr></thead><tbody id="genBody"></tbody></table>
+      <button type="button" id="mxFill" style="margin-top:6px">Matrisi bu değerlerle doldur</button> <span class="hint">Doldurduktan sonra her hücre ayrıca düzenlenebilir.</span></div>
+    <div class="full mx"><div class="mxtabs"><button type="button" data-mxv="p" aria-pressed="true">Parametreler</button><button type="button" data-mxv="r" aria-pressed="false">Sonuçlar</button></div>
+      <div class="scroll"><table class="mxg" id="mxGrid"></table></div>
+      <p class="hint" style="margin-top:6px">Her hücrede doz, akım ve hızdan hesaplanır: doz [nC/cm] = 10 × |I| [pA] / v [µm/s].</p></div>
     <label class="full">Notlar<textarea name="notes" rows="3" placeholder="ör. uç değişiminden sonra ilk deneme, hat sonlarında genişleme"></textarea></label>
     <div class="full"><div class="hint" style="margin-bottom:6px">Fotoğraf ve dosyalar (SEM, AFM)</div><div class="ph" id="kPh"></div><input type="file" id="kPhIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="kPhMsg" class="hint"></div></div>
     <div class="err" id="errK"></div>
