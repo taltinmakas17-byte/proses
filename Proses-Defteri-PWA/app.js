@@ -1,30 +1,38 @@
-/* Proses Defteri · çevrimdışı PWA. Veriler IndexedDB'de, yalnızca bu cihazda. */
+/* Process Notebook · offline PWA. Data lives in IndexedDB on this device (optionally synced to the user's Google Drive). */
 'use strict';
 {
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const low = s => String(s ?? '').toLocaleLowerCase('tr');
+const low = s => String(s ?? '').toLowerCase().replace(/ı/g, 'i').replace(/i̇/g, 'i');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const T = (...a) => a.map(x => { const [k, u] = x.split('|'); return { k, v: '', u: u || '' }; });
 const TPL = {
-  'Temizlik': T('Yöntem', 'Süre|dk', 'Sıcaklık|°C'),
-  'Termal oksidasyon': T('Sıcaklık|°C', 'Süre|dk', 'Ortam', 'Hedef kalınlık|nm', 'Ölçülen kalınlık|nm'),
-  'Resist kaplama': T('Resist', 'Spin hızı|rpm', 'Spin süresi|s', 'Soft bake|°C', 'Bake süresi|s', 'Kalınlık|nm'),
-  'FE-SPL yazım': T('Uç ID', 'Bias gerilimi|V', 'Akım setpoint|pA', 'Yazım hızı|µm/s', 'Doz|nC/cm', 'Hat aralığı|nm', 'Desen', 'Sıcaklık|°C', 'Bağıl nem|%'),
-  'DWL yazım': T('Write head', 'Doz|mJ/cm²', 'Odak (defocus)', 'Desen dosyası'),
-  'Geliştirme': T('Developer', 'Süre|s', 'Sıcaklık|°C'),
-  'RIE / kuru aşındırma': T('Gazlar', 'Akışlar|sccm', 'RF güç|W', 'ICP güç|W', 'Basınç|mTorr', 'Süre|s', 'Derinlik|nm'),
-  'Islak aşındırma': T('Çözelti', 'Konsantrasyon', 'Süre|s', 'Sıcaklık|°C'),
-  'Metal kaplama': T('Yöntem', 'Metal', 'Kalınlık|nm', 'Hız|Å/s'),
-  'Lift-off': T('Çözücü', 'Süre|dk', 'Ultrasonik'),
-  'Tavlama': T('Sıcaklık|°C', 'Süre|dk', 'Ortam'),
-  'SEM / AFM karakterizasyon': T('Cihaz', 'Ölçülen boyut|nm', 'Büyütme'),
-  'Elektriksel ölçüm': T('Vds|V', 'Vg aralığı|V', 'Ion/Ioff', 'SS|mV/dec', 'Vth|V'),
-  'Diğer': []
+  'Cleaning': T('Method', 'Time|min', 'Temperature|°C'),
+  'Thermal oxidation': T('Temperature|°C', 'Time|min', 'Ambient', 'Target thickness|nm', 'Measured thickness|nm'),
+  'Resist coating': T('Resist', 'Spin speed|rpm', 'Spin time|s', 'Soft bake|°C', 'Bake time|s', 'Thickness|nm'),
+  'FE-SPL writing': T('Tip ID', 'Bias voltage|V', 'Current setpoint|pA', 'Writing speed|µm/s', 'Dose|nC/cm', 'Line pitch|nm', 'Pattern', 'Temperature|°C', 'Relative humidity|%'),
+  'DWL exposure': T('Write head', 'Dose|mJ/cm²', 'Focus (defocus)', 'Pattern file'),
+  'Development': T('Developer', 'Time|s', 'Temperature|°C'),
+  'RIE / dry etch': T('Gases', 'Flows|sccm', 'RF power|W', 'ICP power|W', 'Pressure|mTorr', 'Time|s', 'Depth|nm'),
+  'Wet etch': T('Solution', 'Concentration', 'Time|s', 'Temperature|°C'),
+  'Metal deposition': T('Method', 'Metal', 'Thickness|nm', 'Rate|Å/s'),
+  'Lift-off': T('Solvent', 'Time|min', 'Ultrasonic'),
+  'Annealing': T('Temperature|°C', 'Time|min', 'Ambient'),
+  'SEM / AFM characterization': T('Instrument', 'Measured size|nm', 'Magnification'),
+  'Electrical measurement': T('Vds|V', 'Vg range|V', 'Ion/Ioff', 'SS|mV/dec', 'Vth|V'),
+  'Other': []
 };
-const TYPES = Object.keys(TPL), STAT = ['Aktif', 'Beklemede', 'Tamamlandı', 'Hurda'], RES = { iyi: 'İyi', orta: 'Orta', kotu: 'Kötü' };
+const SPLT = 'FE-SPL writing';
+const TYPEMAP = { 'Temizlik': 'Cleaning', 'Termal oksidasyon': 'Thermal oxidation', 'Resist kaplama': 'Resist coating', 'FE-SPL yazım': SPLT, 'DWL yazım': 'DWL exposure', 'Geliştirme': 'Development', 'RIE / kuru aşındırma': 'RIE / dry etch', 'Islak aşındırma': 'Wet etch', 'Metal kaplama': 'Metal deposition', 'Tavlama': 'Annealing', 'SEM / AFM karakterizasyon': 'SEM / AFM characterization', 'Elektriksel ölçüm': 'Electrical measurement', 'Diğer': 'Other' };
+const STATMAP = { 'Aktif': 'Active', 'Beklemede': 'On hold', 'Tamamlandı': 'Completed', 'Hurda': 'Scrapped' };
+const KEYMAP = { 'Yöntem': 'Method', 'Süre': 'Time', 'Sıcaklık': 'Temperature', 'Ortam': 'Ambient', 'Hedef kalınlık': 'Target thickness', 'Ölçülen kalınlık': 'Measured thickness', 'Spin hızı': 'Spin speed', 'Spin süresi': 'Spin time', 'Bake süresi': 'Bake time', 'Kalınlık': 'Thickness', 'Uç ID': 'Tip ID', 'Bias gerilimi': 'Bias voltage', 'Akım setpoint': 'Current setpoint', 'Emisyon akımı': 'Current setpoint', 'Yazım hızı': 'Writing speed', 'Doz': 'Dose', 'Hat aralığı': 'Line pitch', 'Desen': 'Pattern', 'Bağıl nem': 'Relative humidity', 'Odak (defocus)': 'Focus (defocus)', 'Desen dosyası': 'Pattern file', 'Gazlar': 'Gases', 'Akışlar': 'Flows', 'RF güç': 'RF power', 'ICP güç': 'ICP power', 'Basınç': 'Pressure', 'Derinlik': 'Depth', 'Çözelti': 'Solution', 'Konsantrasyon': 'Concentration', 'Hız': 'Rate', 'Çözücü': 'Solvent', 'Ultrasonik': 'Ultrasonic', 'Cihaz': 'Instrument', 'Ölçülen boyut': 'Measured size', 'Büyütme': 'Magnification', 'Vg aralığı': 'Vg range' };
+const UNITMAP = { 'dk': 'min' };
+const enStep = p => ({ ...p, type: TYPEMAP[p.type] || p.type, params: (p.params || []).map(x => ({ ...x, k: KEYMAP[x.k] || x.k, u: UNITMAP[x.u] || x.u })) });
+const isTR = p => !!TYPEMAP[p.type] || (p.params || []).some(x => KEYMAP[x.k] || UNITMAP[x.u]);
+const stCls = s => 'st-' + String(s || '').replace(/\s+/g, '-');
+const TYPES = Object.keys(TPL), STAT = ['Active', 'On hold', 'Completed', 'Scrapped'], RES = { iyi: 'Good', orta: 'Fair', kotu: 'Poor' };
 const ls = { get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 
 /* ---------- IndexedDB ---------- */
@@ -42,9 +50,9 @@ const store = {
         }
         if (e.oldVersion < 2) d.createObjectStore('calibs', { keyPath: 'id' });
       };
-      r.onsuccess = () => { this.db = r.result; this.db.onversionchange = () => { this.db.close(); note('Uygulama başka bir pencerede güncellendi. Bu sayfayı yenile.'); }; res(); };
+      r.onsuccess = () => { this.db = r.result; this.db.onversionchange = () => { this.db.close(); note('The app was updated in another window. Reload this page.'); }; res(); };
       r.onerror = () => rej(r.error);
-      r.onblocked = () => note('Uygulama başka bir sekmede ya da pencerede açık. Güncellemenin tamamlanması için onu kapat.');
+      r.onblocked = () => note('The app is open in another tab or window. Close it so the update can finish.');
     });
   },
   run(names, mode, fn) {
@@ -53,7 +61,7 @@ const store = {
       const out = fn(Array.isArray(names) ? Object.fromEntries(names.map(n => [n, t.objectStore(n)])) : t.objectStore(names));
       t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out);
       t.onerror = () => rej(t.error);
-      t.onabort = () => rej(t.error || new Error('İşlem iptal edildi'));
+      t.onabort = () => rej(t.error || new Error('Operation aborted'));
     });
   },
   all(n) { return this.run(n, 'readonly', s => s.getAll()); },
@@ -62,7 +70,7 @@ const store = {
   del(n, id) { return this.run(n, 'readwrite', s => { s.delete(id); }).then(() => { if (SYNCED.includes(n) && !inSync) { tomb(id); scheduleSync(); } }); }
 };
 
-let S = [], P = [], K = [], sel = null, kSortK = 'date', kSortD = -1, q = '', cmpType = 'RIE / kuru aşındırma', sortK = 'date', sortD = -1;
+let S = [], P = [], K = [], sel = null, kSortK = 'date', kSortD = -1, q = '', cmpType = 'RIE / dry etch', sortK = 'date', sortD = -1;
 const urls = new Map();
 const note = t => { $('#note').textContent = t || ''; };
 const me = () => ls.get('pd-me');
@@ -70,7 +78,7 @@ const me = () => ls.get('pd-me');
 $('#fStat').insertAdjacentHTML('beforeend', STAT.map(s => `<option>${s}</option>`).join(''));
 $('#fS').status.innerHTML = STAT.map(s => `<option>${s}</option>`).join('');
 $('#fP').type.innerHTML = TYPES.map(s => `<option>${esc(s)}</option>`).join('');
-$('#cmpType').innerHTML = TYPES.filter(t => t !== 'Diğer').map(s => `<option>${esc(s)}</option>`).join('');
+$('#cmpType').innerHTML = TYPES.filter(t => t !== 'Other').map(s => `<option>${esc(s)}</option>`).join('');
 $('#cmpType').value = cmpType;
 
 const stepsOf = id => P.filter(p => p.sampleId === id).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.createdAt || 0) - (b.createdAt || 0));
@@ -88,19 +96,19 @@ function visible() {
 function renderList() {
   const projs = [...new Set(S.map(s => s.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
   const fp = $('#fProj').value;
-  $('#fProj').innerHTML = '<option value="">Tüm projeler</option>' + projs.map(p => `<option>${esc(p)}</option>`).join('');
+  $('#fProj').innerHTML = '<option value="">All projects</option>' + projs.map(p => `<option>${esc(p)}</option>`).join('');
   $('#fProj').value = projs.includes(fp) ? fp : '';
   $('#projList').innerHTML = projs.map(p => `<option value="${esc(p)}">`).join('');
   $('#eqList').innerHTML = [...new Set(P.map(p => p.equipment).filter(Boolean))].map(e => `<option value="${esc(e)}">`).join('');
   const v = visible();
   $('#list').innerHTML = v.length ? v.map(s => {
     const n = P.filter(p => p.sampleId === s.id).length;
-    return `<button class="card" role="option" data-id="${esc(s.id)}" aria-selected="${s.id === sel}"><b>${esc(s.code)}</b><span class="nm">${esc(s.name)}</span><span class="meta"><span class="pill st-${esc(s.status)}">${esc(s.status)}</span>${s.project ? `<span>${esc(s.project)}</span>` : ''}${s.owner ? `<span>${esc(s.owner)}</span>` : ''}<span>${n} adım</span></span></button>`;
-  }).join('') : `<div class="empty">${S.length ? 'Eşleşen numune yok.' : 'Henüz numune yok. "+ Yeni numune" ile başla ya da bir yedeği "İçe aktar" ile yükle. Veriler yalnızca bu cihazda saklanır.'}</div>`;
+    return `<button class="card" role="option" data-id="${esc(s.id)}" aria-selected="${s.id === sel}"><b>${esc(s.code)}</b><span class="nm">${esc(s.name)}</span><span class="meta"><span class="pill ${esc(stCls(s.status))}">${esc(s.status)}</span>${s.project ? `<span>${esc(s.project)}</span>` : ''}${s.owner ? `<span>${esc(s.owner)}</span>` : ''}<span>${n} step${n === 1 ? '' : 's'}</span></span></button>`;
+  }).join('') : `<div class="empty">${S.length ? 'No matching samples.' : 'No samples yet. Start with "+ New sample" or load a backup with "Import".'}</div>`;
 }
 function thumb(f, mode) {
   const isImg = (f.type || '').startsWith('image/');
-  const x = mode === 'edit' ? ` data-rm="${esc(f.id)}" title="Kaldır"` : ` data-ph="${esc(f.id)}" data-name="${esc(f.name)}" data-img="${isImg ? 1 : ''}" title="${esc(f.name)}"`;
+  const x = mode === 'edit' ? ` data-rm="${esc(f.id)}" title="Remove"` : ` data-ph="${esc(f.id)}" data-name="${esc(f.name)}" data-img="${isImg ? 1 : ''}" title="${esc(f.name)}"`;
   return isImg ? `<button type="button"${x}><img data-fid="${esc(f.id)}" alt="${esc(f.name)}"></button>` : `<button type="button" class="file"${x}>PDF · ${esc(f.name)}</button>`;
 }
 async function fileURL(id) {
@@ -115,22 +123,22 @@ function renderDetail() {
   const s = S.find(x => x.id === sel), el = $('#detail');
   $('#viewS').classList.toggle('open', !!s);
   if (!s) {
-    el.innerHTML = S.length ? `<div class="blank"><h2>Bir numune seç</h2><p>Soldan bir numune seçerek proses akışını gör ya da yeni bir numune ekle.</p></div>`
-      : `<div class="blank"><h2>İlk numuneni ekle</h2><p>Her numune, cleanroom'da yanında taşınan bir traveler kartı gibi tutulur: temizlikten elektriksel ölçüme kadar her adım, parametreleri ve fotoğraflarıyla. Veriler yalnızca bu cihazda saklanır.</p><div class="row"><button class="pri" data-act="newS">+ Yeni numune</button><button data-act="import">Yedekten içe aktar</button></div></div>`;
+    el.innerHTML = S.length ? `<div class="blank"><h2>Select a sample</h2><p>Pick a sample on the left to see its process flow, or add a new one.</p></div>`
+      : `<div class="blank"><h2>Add your first sample</h2><p>Each sample is kept like the traveler card that rides with it through the cleanroom: every step from cleaning to electrical measurement, with parameters and images.</p><div class="row"><button class="pri" data-act="newS">+ New sample</button><button data-act="import">Import a backup</button></div></div>`;
     return;
   }
   const st = stepsOf(s.id);
-  el.innerHTML = `<button class="back" data-act="back">← Numuneler</button><article class="trav">
-  <header class="th"><div><div class="code">${esc(s.code)}</div><h2>${esc(s.name)}</h2><div class="meta"><span class="pill st-${esc(s.status)}">${esc(s.status)}</span>${s.substrate ? `<span>Alttaş: <b>${esc(s.substrate)}</b></span>` : ''}${s.project ? `<span>Proje: <b>${esc(s.project)}</b></span>` : ''}${s.owner ? `<span>Sorumlu: <b>${esc(s.owner)}</b></span>` : ''}${s.created ? `<span>Başlangıç: <b class="mono">${esc(s.created)}</b></span>` : ''}${(s.tags || []).length ? `<span>${s.tags.map(esc).join(' · ')}</span>` : ''}${K.some(k => k.sampleId === s.id) ? `<span><button class="linkb" data-act="calS">${K.filter(k => k.sampleId === s.id).length} SPL kalibrasyonu</button></span>` : ''}</div></div>
-  <div class="acts"><button data-act="editS">Düzenle</button><button data-act="shareS" title="Bu numuneyi dosya olarak gönder">Paylaş</button><button data-act="cloneS" title="Aynı adımlarla yeni numune oluşturur">Akışı kopyala</button><button data-act="delS">Sil</button></div>
+  el.innerHTML = `<button class="back" data-act="back">← Samples</button><article class="trav">
+  <header class="th"><div><div class="code">${esc(s.code)}</div><h2>${esc(s.name)}</h2><div class="meta"><span class="pill ${esc(stCls(s.status))}">${esc(s.status)}</span>${s.substrate ? `<span>Substrate: <b>${esc(s.substrate)}</b></span>` : ''}${s.project ? `<span>Project: <b>${esc(s.project)}</b></span>` : ''}${s.owner ? `<span>Owner: <b>${esc(s.owner)}</b></span>` : ''}${s.created ? `<span>Started: <b class="mono">${esc(s.created)}</b></span>` : ''}${(s.tags || []).length ? `<span>${s.tags.map(esc).join(' · ')}</span>` : ''}${K.some(k => k.sampleId === s.id) ? `<span><button class="linkb" data-act="calS">${K.filter(k => k.sampleId === s.id).length} SPL calibration(s)</button></span>` : ''}</div></div>
+  <div class="acts"><button data-act="editS">Edit</button><button data-act="shareS" title="Send this sample as a file">Share</button><button data-act="cloneS" title="Create a new sample with the same steps">Copy flow</button><button data-act="delS">Delete</button></div>
   ${s.notes ? `<p class="nt">${esc(s.notes)}</p>` : ''}</header>
-  <ol class="steps">${st.map((p, i) => `<li class="step${hit(p) ? ' hit' : ''}" data-id="${esc(p.id)}"><div class="sd">${esc(p.date || '—')}<span>adım ${i + 1}</span></div>
+  <ol class="steps">${st.map((p, i) => `<li class="step${hit(p) ? ' hit' : ''}" data-id="${esc(p.id)}"><div class="sd">${esc(p.date || '—')}<span>step ${i + 1}</span></div>
    <div><h3>${esc(p.type)}${p.equipment ? `<span class="eq">${esc(p.equipment)}</span>` : ''}${p.operator ? `<span class="eq">· ${esc(p.operator)}</span>` : ''}${p.result ? `<span class="res res-${esc(p.result)}">${esc(RES[p.result] || p.result)}</span>` : ''}</h3>
    ${(p.params || []).some(x => x.v !== '') ? `<dl class="prm">${p.params.filter(x => x.v !== '').map(x => `<div><dt>${esc(x.k)}</dt><dd>${esc(fmtP(x))}</dd></div>`).join('')}</dl>` : ''}
    ${p.notes ? `<p>${esc(p.notes)}</p>` : ''}
    ${(p.photos || []).length ? `<div class="ph">${p.photos.map(f => thumb(f, 'view')).join('')}</div>` : ''}</div>
-   <div class="sa"><button data-act="editP">Düzenle</button><button data-act="dupP" title="Aynı parametrelerle bugüne yeni adım">Tekrarla</button><button data-act="delP">Sil</button></div></li>`).join('')}</ol>
-  <div class="addrow">${st.length ? '' : '<p class="empty" style="margin-top:0">Bu numunede henüz adım yok.</p>'}<button class="pri" data-act="addP">+ Adım ekle</button></div></article>`;
+   <div class="sa"><button data-act="editP">Edit</button><button data-act="dupP" title="New step for today with the same parameters">Repeat</button><button data-act="delP">Delete</button></div></li>`).join('')}</ol>
+  <div class="addrow">${st.length ? '' : '<p class="empty" style="margin-top:0">No steps on this sample yet.</p>'}<button class="pri" data-act="addP">+ Add step</button></div></article>`;
   hydrate(el);
 }
 function renderCompare() {
@@ -148,14 +156,14 @@ function renderCompare() {
   const isNum = v => v !== '' && !isNaN(Number(v));
   rows.sort((a, b) => { const A = val(a, sortK), B = val(b, sortK); return (isNum(A) && isNum(B) ? A - B : String(A).localeCompare(String(B), 'tr', { numeric: true })) * sortD; });
   const cnt = r => rows.filter(p => p.result === r).length;
-  $('#cmpSum').innerHTML = `<span><b>${rows.length}</b>adım</span><span><b style="color:var(--ok)">${cnt('iyi')}</b>iyi</span><span><b style="color:var(--mid)">${cnt('orta')}</b>orta</span><span><b style="color:var(--bad)">${cnt('kotu')}</b>kötü</span>`;
-  if (!rows.length) { $('#cmpTbl').innerHTML = `<p class="empty">Bu türde kayıtlı adım yok${q ? ' (arama filtresi açık)' : ''}.</p>`; return; }
+  $('#cmpSum').innerHTML = `<span><b>${rows.length}</b>steps</span><span><b style="color:var(--ok)">${cnt('iyi')}</b>good</span><span><b style="color:var(--mid)">${cnt('orta')}</b>fair</span><span><b style="color:var(--bad)">${cnt('kotu')}</b>poor</span>`;
+  if (!rows.length) { $('#cmpTbl').innerHTML = `<p class="empty">No steps of this type${q ? ' (search filter is on)' : ''}.</p>`; return; }
   const unit = k => { const x = TPL[cmpType].find(t => t.k === k); return x && x.u ? ` (${x.u})` : ''; };
-  const cols = [['code', 'Numune'], ['date', 'Tarih'], ['equipment', 'Ekipman'], ['operator', 'Operatör'], ...used.map(k => [k, k + unit(k)]), ['result', 'Sonuç']];
+  const cols = [['code', 'Sample'], ['date', 'Date'], ['equipment', 'Equipment'], ['operator', 'Operator'], ...used.map(k => [k, k + unit(k)]), ['result', 'Result']];
   const th = ([k, l]) => `<th data-k="${esc(k)}"${sortK === k ? ` aria-sort="${sortD > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(l)}</th>`;
-  $('#cmpTbl').innerHTML = `<table><thead><tr>${cols.map(th).join('')}<th>Not</th></tr></thead><tbody>${rows.map(p => `<tr data-s="${esc(p.sampleId)}"><td class="mono">${esc(smp(p.sampleId).code)}</td><td class="mono" style="white-space:nowrap">${esc(p.date)}</td><td>${esc(p.equipment)}</td><td>${esc(p.operator)}</td>${used.map(k => { const x = (p.params || []).find(x => x.k === k); return `<td class="n">${x ? esc(x.v) : ''}</td>`; }).join('')}<td>${p.result ? `<span class="res res-${esc(p.result)}">${esc(RES[p.result])}</span>` : ''}</td><td class="nt">${esc((p.notes || '').slice(0, 120))}</td></tr>`).join('')}</tbody></table>`;
+  $('#cmpTbl').innerHTML = `<table><thead><tr>${cols.map(th).join('')}<th>Notes</th></tr></thead><tbody>${rows.map(p => `<tr data-s="${esc(p.sampleId)}"><td class="mono">${esc(smp(p.sampleId).code)}</td><td class="mono" style="white-space:nowrap">${esc(p.date)}</td><td>${esc(p.equipment)}</td><td>${esc(p.operator)}</td>${used.map(k => { const x = (p.params || []).find(x => x.k === k); return `<td class="n">${x ? esc(x.v) : ''}</td>`; }).join('')}<td>${p.result ? `<span class="res res-${esc(p.result)}">${esc(RES[p.result])}</span>` : ''}</td><td class="nt">${esc((p.notes || '').slice(0, 120))}</td></tr>`).join('')}</tbody></table>`;
 }
-const view = () => ({ '#karsilastir': 'c', '#kalibrasyon': 'k', '#logbook': 'l' })[location.hash] || 's';
+const view = () => ({ '#compare': 'c', '#calibration': 'k', '#logbook': 'l', '#karsilastir': 'c', '#kalibrasyon': 'k' })[location.hash] || 's';
 function render() {
   const v = view();
   $('#viewS').hidden = v !== 's'; $('#viewC').hidden = v !== 'c'; $('#viewK').hidden = v !== 'k'; $('#viewL').hidden = v !== 'l';
@@ -170,7 +178,7 @@ $('#cmpType').addEventListener('change', e => { cmpType = e.target.value; render
 $('#cmpTbl').addEventListener('click', e => {
   const h = e.target.closest('th[data-k]');
   if (h) { if (sortK === h.dataset.k) sortD *= -1; else { sortK = h.dataset.k; sortD = 1; } renderCompare(); return; }
-  const r = e.target.closest('tr[data-s]'); if (r) { sel = r.dataset.s; location.hash = 'numuneler'; render(); }
+  const r = e.target.closest('tr[data-s]'); if (r) { sel = r.dataset.s; location.hash = 'samples'; render(); }
 });
 $('#list').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) { sel = c.dataset.id; render(); if (matchMedia('(max-width:900px)').matches) scrollTo(0, 0); } });
 
@@ -182,10 +190,10 @@ async function putStep(p) { await store.put('steps', p); const i = P.findIndex(x
 async function delFile(id) { try { await store.del('files', id); } catch {} if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } }
 async function delStep(p) { await store.del('steps', p.id); for (const f of p.photos || []) await delFile(f.id); P = P.filter(x => x.id !== p.id); }
 async function touch(id) { const s = S.find(x => x.id === id); if (s) await putSample({ ...s, updatedAt: Date.now() }); }
-const errMsg = e => e?.name === 'QuotaExceededError' ? 'Cihazda yer kalmadı: bazı fotoğrafları ya da eski numuneleri silmen gerekiyor.' : 'Kaydedilemedi: ' + (e?.message || e);
+const errMsg = e => e?.name === 'QuotaExceededError' ? 'The device is out of storage: delete some images or old samples.' : 'Could not save: ' + (e?.message || e);
 
 /* ---------- dialogs ---------- */
-function ask(title, text, ok = 'Sil') {
+function ask(title, text, ok = 'Delete') {
   return new Promise(r => { const d = $('#dlgC'); $('#cTitle').textContent = title; $('#cText').textContent = text; $('#cOk').textContent = ok; d.returnValue = ''; d.onclose = () => r(d.returnValue === 'ok'); d.showModal(); });
 }
 function nextCode() {
@@ -196,7 +204,7 @@ function nextCode() {
 let editS = null;
 function openS(s) {
   editS = s || null; const f = $('#fS');
-  $('#dlgSTitle').textContent = s ? 'Numuneyi düzenle' : 'Yeni numune'; $('#errS').textContent = '';
+  $('#dlgSTitle').textContent = s ? 'Edit sample' : 'New sample'; $('#errS').textContent = '';
   f.code.value = s ? s.code : nextCode(); f.name.value = s?.name || ''; f.substrate.value = s?.substrate || '';
   f.project.value = s ? (s.project || '') : ($('#fProj').value || ''); f.status.value = s?.status || 'Aktif';
   f.created.value = s ? (s.created || '') : today(); f.owner.value = s ? (s.owner || '') : me();
@@ -206,22 +214,22 @@ function openS(s) {
 $('#fS').addEventListener('submit', async e => {
   if (e.submitter?.value !== 'ok') return; e.preventDefault(); const f = e.target;
   const code = f.code.value.trim();
-  if (S.some(s => s.code === code && s.id !== editS?.id)) { $('#errS').textContent = 'Bu kod zaten kullanılıyor.'; return; }
+  if (S.some(s => s.code === code && s.id !== editS?.id)) { $('#errS').textContent = 'This code is already in use.'; return; }
   const d = { ...(editS || {}), id: editS?.id || uid(), code, name: f.name.value.trim(), substrate: f.substrate.value.trim(), project: f.project.value.trim(), status: f.status.value, created: f.created.value, owner: f.owner.value.trim(), tags: f.tags.value.split(',').map(t => t.trim()).filter(Boolean), notes: f.notes.value.trim(), updatedAt: Date.now() };
   try { await putSample(d); sel = d.id; $('#dlgS').close(); render(); } catch (err) { $('#errS').textContent = errMsg(err); }
 });
 
 let editP = null, photos = [], fresh = [];
-const paramRow = x => `<div class="prow"><input placeholder="Parametre" value="${esc(x.k)}" aria-label="Parametre adı"><input placeholder="Değer" class="mono" value="${esc(x.v)}" aria-label="Değer"><input placeholder="Birim" value="${esc(x.u)}" aria-label="Birim"><button type="button" class="ghost" data-rmp title="Satırı sil" aria-label="Satırı sil">×</button></div>`;
+const paramRow = x => `<div class="prow"><input placeholder="Parameter" value="${esc(x.k)}" aria-label="Parameter name"><input placeholder="Value" class="mono" value="${esc(x.v)}" aria-label="Value"><input placeholder="Unit" value="${esc(x.u)}" aria-label="Unit"><button type="button" class="ghost" data-rmp title="Remove row" aria-label="Remove row">×</button></div>`;
 const readParams = () => [...document.querySelectorAll('#prows .prow')].map(r => { const i = r.querySelectorAll('input'); return { k: i[0].value.trim(), v: i[1].value.trim(), u: i[2].value.trim() }; }).filter(x => x.k);
 const setParams = list => { $('#prows').innerHTML = list.map(paramRow).join(''); };
 const drawPh = () => { $('#dlgPh').innerHTML = photos.map(f => thumb(f, 'edit')).join(''); hydrate($('#dlgPh')); };
 function openP(p, dup) {
   editP = dup ? null : (p || null); photos = dup ? [] : [...(p?.photos || [])]; fresh = [];
   const f = $('#fP');
-  $('#dlgPTitle').textContent = editP ? 'Adımı düzenle' : dup ? 'Adımı tekrarla' : 'Adım ekle';
+  $('#dlgPTitle').textContent = editP ? 'Edit step' : dup ? 'Repeat step' : 'Add step';
   $('#errP').textContent = ''; $('#phMsg').textContent = ''; $('#phIn').value = '';
-  f.type.value = p?.type || 'Temizlik'; f.date.value = dup || !p ? today() : (p.date || '');
+  f.type.value = p?.type || 'Cleaning'; f.date.value = dup || !p ? today() : (p.date || '');
   f.equipment.value = p?.equipment || ''; f.operator.value = editP ? (p.operator || '') : me();
   f.result.value = dup ? '' : (p?.result || ''); f.notes.value = dup ? '' : (p?.notes || '');
   setParams(p ? (p.params || []).map(x => ({ ...x })) : TPL[f.type.value].map(x => ({ ...x })));
@@ -249,21 +257,21 @@ async function shrink(file) {
 $('#phIn').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
   for (const [i, file] of files.entries()) {
-    $('#phMsg').textContent = `Ekleniyor ${i + 1}/${files.length}: ${file.name}`;
+    $('#phMsg').textContent = `Adding ${i + 1}/${files.length}: ${file.name}`;
     try {
       const b = await shrink(file), id = uid(), type = b.type || file.type || 'application/octet-stream';
       await store.put('files', { id, name: file.name, type, blob: b });
       photos.push({ id, name: file.name, type }); fresh.push(id); drawPh();
-    } catch (err) { $('#phMsg').textContent = `${file.name} eklenemedi: ${errMsg(err)}`; return; }
+    } catch (err) { $('#phMsg').textContent = `Could not add ${file.name}: ${errMsg(err)}`; return; }
   }
   $('#phMsg').textContent = '';
 });
 $('#fP').addEventListener('submit', async e => {
   if (e.submitter?.value !== 'ok') return; e.preventDefault(); const f = e.target;
   let params = readParams();
-  if (f.type.value === 'FE-SPL yazım') {
-    params = params.map(x => /^(Akım setpoint|Emisyon akımı)$/.test(x.k) ? { ...x, v: negI(x.v) } : x);
-    const g = k => (params.find(x => x.k === k) || {}).v, dz = params.find(x => x.k === 'Doz'), d0 = autoDose(g('Akım setpoint') ?? g('Emisyon akımı'), g('Yazım hızı'));
+  if (f.type.value === SPLT) {
+    params = params.map(x => x.k === 'Current setpoint' ? { ...x, v: negI(x.v) } : x);
+    const g = k => (params.find(x => x.k === k) || {}).v, dz = params.find(x => x.k === 'Dose'), d0 = autoDose(g('Current setpoint'), g('Writing speed'));
     if (dz && !dz.v && !isNaN(d0)) dz.v = fmtN(d0);
   }
   const d = { id: editP?.id || uid(), sampleId: sel, type: f.type.value, date: f.date.value, equipment: f.equipment.value.trim(), operator: f.operator.value.trim(), result: f.result.value, notes: f.notes.value.trim(), params, photos, createdAt: editP?.createdAt || Date.now(), updatedAt: Date.now() };
@@ -295,22 +303,22 @@ $('#detail').addEventListener('click', async e => {
     else if (act === 'editP') openP(p);
     else if (act === 'dupP') openP(p, true);
     else if (act === 'shareS') shareSample(s);
-    else if (act === 'calS') { renderCalib(); $('#kS').value = s.id; $('#kT').value = ''; location.hash = 'kalibrasyon'; }
+    else if (act === 'calS') { renderCalib(); $('#kS').value = s.id; $('#kT').value = ''; location.hash = 'calibration'; }
     else if (act === 'delP') {
-      if (await ask('Adımı sil', `"${p.type}" (${p.date || 'tarihsiz'}) adımı ve ${(p.photos || []).length} dosyası bu cihazdan kalıcı olarak silinecek. Geri alınamaz.`)) { await delStep(p); await touch(sel); render(); }
+      if (await ask('Delete step', `The "${p.type}" step (${p.date || 'undated'}) and its ${(p.photos || []).length} file(s) will be permanently deleted from this device. This cannot be undone.`, 'Delete')) { await delStep(p); await touch(sel); render(); }
     } else if (act === 'delS') {
       const st = stepsOf(s.id);
       const nk = K.filter(k => k.sampleId === s.id).length;
-      if (await ask('Numuneyi sil', `${s.code} ve ${st.length} adımı, tüm dosyalarıyla birlikte bu cihazdan kalıcı olarak silinecek. Geri alınamaz.${nk ? ` Bu numuneye bağlı ${nk} SPL kalibrasyonu silinmez, numunesiz olarak kalır.` : ''}`)) {
+      if (await ask('Delete sample', `${s.code} and its ${st.length} step(s), with all files, will be permanently deleted from this device. This cannot be undone.${nk ? ` The ${nk} SPL calibration(s) linked to it are kept, without a sample.` : ''}`, 'Delete')) {
         for (const x of st) await delStep(x);
         for (const k of K.filter(k => k.sampleId === s.id)) await putCalib({ ...k, sampleId: '', sampleCode: s.code });
         await store.del('samples', s.id); S = S.filter(x => x.id !== s.id); sel = null; render();
       }
     } else if (act === 'cloneS') {
       const st = stepsOf(s.id);
-      if (!await ask('Akışı kopyala', `${s.code} numunesindeki ${st.length} adım, parametreleriyle yeni bir numuneye kopyalanacak (sonuç, not ve fotoğraflar hariç).`, 'Kopyala')) return;
+      if (!await ask('Copy flow', `The ${st.length} step(s) of ${s.code} will be copied with their parameters to a new sample (results, notes and images are not copied).`, 'Copy')) return;
       const id = uid(), t = Date.now();
-      await putSample({ id, code: nextCode(), name: s.name + ' (kopya)', substrate: s.substrate || '', project: s.project || '', status: 'Aktif', created: today(), owner: me() || s.owner || '', tags: [...(s.tags || [])], notes: '', updatedAt: t });
+      await putSample({ id, code: nextCode(), name: s.name + ' (copy)', substrate: s.substrate || '', project: s.project || '', status: 'Active', created: today(), owner: me() || s.owner || '', tags: [...(s.tags || [])], notes: '', updatedAt: t });
       for (const [i, x] of st.entries()) await putStep({ id: uid(), sampleId: id, type: x.type, date: '', equipment: x.equipment || '', operator: '', result: '', notes: '', params: (x.params || []).map(y => ({ ...y, v: y.v })), photos: [], createdAt: t + i, updatedAt: t });
       sel = id; render();
     }
@@ -339,35 +347,35 @@ async function deliver(filename, blob, title) {
   }
   download(filename, blob); return 'downloaded';
 }
-const slug = s => String(s).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'numune';
+const slug = s => String(s).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'sample';
 async function shareSample(s) {
-  note('Numune dosyası hazırlanıyor…');
+  note('Preparing sample file…');
   try {
     const data = await pack([s], true);
-    const r = await deliver(`${slug(s.code)}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }), `${s.code} · Proses Defteri`);
-    note(r === 'downloaded' ? `${s.code} dosyası indirildi. Karşı taraf "İçe aktar" ile kendi defterine ekleyebilir.` : '');
-  } catch (err) { note('Paylaşılamadı: ' + (err?.message || err)); }
+    const r = await deliver(`${slug(s.code)}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }), `${s.code} · Process Notebook`);
+    note(r === 'downloaded' ? `${s.code} file downloaded. The recipient can add it to their notebook with "Import".` : '');
+  } catch (err) { note('Could not share: ' + (err?.message || err)); }
 }
 $('#exportBtn').addEventListener('click', async () => {
   $('#errX').textContent = '';
   const n = P.reduce((a, p) => a + (p.photos || []).length, 0);
-  let est = ''; try { const e = await navigator.storage.estimate(); est = ` · cihazda kullanılan alan ≈ ${(e.usage / 1048576).toFixed(1)} MB`; } catch {}
-  $('#xInfo').textContent = `${S.length} numune, ${P.length} adım, ${K.length} kalibrasyon, ${n + K.reduce((a, k) => a + (k.photos || []).length, 0)} dosya${est}`;
+  let est = ''; try { const e = await navigator.storage.estimate(); est = ` · storage used on this device ≈ ${(e.usage / 1048576).toFixed(1)} MB`; } catch {}
+  $('#xInfo').textContent = `${S.length} samples, ${P.length} steps, ${K.length} calibrations, ${n + K.reduce((a, k) => a + (k.photos || []).length, 0)} files${est}`;
   $('#dlgX').showModal();
 });
 $('#xJson').addEventListener('click', async () => {
-  $('#errX').textContent = 'Hazırlanıyor…';
+  $('#errX').textContent = 'Preparing…';
   try {
     const data = await pack(S, $('#xPh').checked, true);
-    await deliver(`proses-defteri-yedek-${today()}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }), 'Proses Defteri yedeği');
+    await deliver(`process-notebook-backup-${today()}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }), 'Process Notebook backup');
     ls.set('pd-lastBackup', today()); $('#errX').textContent = '';
-  } catch (err) { $('#errX').textContent = 'Yedek alınamadı: ' + (err?.message || err); }
+  } catch (err) { $('#errX').textContent = 'Backup failed: ' + (err?.message || err); }
 });
 $('#xCsv').addEventListener('click', () => {
   const c = v => { v = String(v ?? ''); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lines = [['numune', 'numune_adi', 'proje', 'tarih', 'adim', 'ekipman', 'operator', 'sonuc', 'parametreler', 'notlar'].join(',')];
+  const lines = [['sample', 'sample_name', 'project', 'date', 'step', 'equipment', 'operator', 'result', 'parameters', 'notes'].join(',')];
   S.forEach(s => stepsOf(s.id).forEach(p => lines.push([s.code, s.name, s.project, p.date, p.type, p.equipment, p.operator, RES[p.result] || '', (p.params || []).filter(x => x.v !== '').map(x => `${x.k}=${fmtP(x)}`).join('; '), p.notes].map(c).join(','))));
-  deliver(`proses-adimlari-${today()}.csv`, new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }), 'Proses adımları');
+  deliver(`process-steps-${today()}.csv`, new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }), 'Process steps');
 });
 
 /* ---------- import ---------- */
@@ -380,7 +388,7 @@ $('#iFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
   try {
     const d = JSON.parse(await file.text());
-    if (!obj(d) || !Array.isArray(d.samples) || !Array.isArray(d.steps)) throw new Error('Bu bir Proses Defteri dosyası değil.');
+    if (!obj(d) || !Array.isArray(d.samples) || !Array.isArray(d.steps)) throw new Error('This is not a Process Notebook file.');
     const samples = d.samples.filter(s => obj(s) && typeof s.id === 'string' && s.id && typeof s.code === 'string');
     const sids = new Set(samples.map(s => s.id));
     const steps = d.steps.filter(p => obj(p) && typeof p.id === 'string' && p.id && sids.has(p.sampleId));
@@ -391,11 +399,11 @@ $('#iFile').addEventListener('change', async e => {
     let kNew = 0, kUpd = 0;
     for (const k of calibs) { const cur = K.find(x => x.id === k.id); if (!cur) kNew++; else if ((k.updatedAt || 0) > (cur.updatedAt || 0)) kUpd++; }
     pending = { samples, steps, files, calibs };
-    const by = typeof d.exportedBy === 'string' && d.exportedBy ? ` (${d.exportedBy} tarafından)` : '';
-    $('#iSum').textContent = `Dosyada ${samples.length} numune, ${steps.length} adım, ${calibs.length} kalibrasyon, ${files.length} fotoğraf/dosya var${by}. Numuneler: ${nNew} yeni, ${nUpd} güncellenecek, ${nSame} zaten güncel. Kalibrasyonlar: ${kNew} yeni, ${kUpd} güncellenecek.`;
+    const by = typeof d.exportedBy === 'string' && d.exportedBy ? ` (by ${d.exportedBy})` : '';
+    $('#iSum').textContent = `The file has ${samples.length} samples, ${steps.length} steps, ${calibs.length} calibrations and ${files.length} images/files${by}. Samples: ${nNew} new, ${nUpd} to update, ${nSame} already up to date. Calibrations: ${kNew} new, ${kUpd} to update.`;
     $('#iOk').disabled = !(nNew + nUpd + kNew + kUpd);
-    if (!(nNew + nUpd + kNew + kUpd)) $('#iSum').textContent += ' Eklenecek bir şey yok.';
-  } catch (err) { $('#errI').textContent = err instanceof SyntaxError ? 'Dosya okunamadı (geçerli bir JSON değil).' : (err?.message || String(err)); }
+    if (!(nNew + nUpd + kNew + kUpd)) $('#iSum').textContent += ' Nothing to add.';
+  } catch (err) { $('#errI').textContent = err instanceof SyntaxError ? 'Could not read the file (not valid JSON).' : (err?.message || String(err)); }
 });
 $('#fI').addEventListener('submit', async e => {
   if (e.submitter?.value !== 'ok' || !pending) return; e.preventDefault();
@@ -408,26 +416,26 @@ $('#fI').addEventListener('submit', async e => {
       for (const f of Array.isArray(list) ? list : []) {
         if (!obj(f) || typeof f.id !== 'string') continue;
         const have = await store.get('files', f.id), src = fileMap.get(f.id);
-        if (!have && src) { const blob = await (await fetch(src.data)).blob(); await store.put('files', { id: f.id, name: String(src.name || f.name || 'dosya'), type: String(src.type || blob.type), blob }); }
-        if (have || src) out.push({ id: f.id, name: String(f.name || src?.name || 'dosya'), type: String(f.type || src?.type || '') });
+        if (!have && src) { const blob = await (await fetch(src.data)).blob(); await store.put('files', { id: f.id, name: String(src.name || f.name || 'file'), type: String(src.type || blob.type), blob }); }
+        if (have || src) out.push({ id: f.id, name: String(f.name || src?.name || 'file'), type: String(f.type || src?.type || '') });
       }
       return out;
     };
     for (const s0 of pending.samples) {
       const cur = S.find(x => x.id === s0.id);
       if (cur && (s0.updatedAt || 0) <= (cur.updatedAt || 0)) continue;
-      const s = { id: s0.id, code: String(s0.code), name: String(s0.name || ''), substrate: String(s0.substrate || ''), project: String(s0.project || ''), status: STAT.includes(s0.status) ? s0.status : 'Aktif', created: String(s0.created || ''), owner: String(s0.owner || ''), tags: Array.isArray(s0.tags) ? s0.tags.map(String) : [], notes: String(s0.notes || ''), updatedAt: Number(s0.updatedAt) || Date.now() };
-      if (S.some(x => x.code === s.code && x.id !== s.id)) s.code += '-' + (slug(s.owner) || 'ithal');
+      const s = { id: s0.id, code: String(s0.code), name: String(s0.name || ''), substrate: String(s0.substrate || ''), project: String(s0.project || ''), status: STAT.includes(s0.status) ? s0.status : (STATMAP[s0.status] || 'Active'), created: String(s0.created || ''), owner: String(s0.owner || ''), tags: Array.isArray(s0.tags) ? s0.tags.map(String) : [], notes: String(s0.notes || ''), updatedAt: Number(s0.updatedAt) || Date.now() };
+      if (S.some(x => x.code === s.code && x.id !== s.id)) s.code += '-' + (slug(s.owner) || 'imported');
       if (cur) for (const old of stepsOf(cur.id)) if (!pending.steps.some(p => p.id === old.id)) await delStep(old);
       for (const p0 of pending.steps.filter(p => p.sampleId === s.id)) {
         const photos = [];
         for (const f of Array.isArray(p0.photos) ? p0.photos : []) {
           if (!obj(f) || typeof f.id !== 'string') continue;
           const have = await store.get('files', f.id), src = fileMap.get(f.id);
-          if (!have && src) { const blob = await (await fetch(src.data)).blob(); await store.put('files', { id: f.id, name: String(src.name || f.name || 'dosya'), type: String(src.type || blob.type), blob }); }
-          if (have || src) photos.push({ id: f.id, name: String(f.name || src?.name || 'dosya'), type: String(f.type || src?.type || '') });
+          if (!have && src) { const blob = await (await fetch(src.data)).blob(); await store.put('files', { id: f.id, name: String(src.name || f.name || 'file'), type: String(src.type || blob.type), blob }); }
+          if (have || src) photos.push({ id: f.id, name: String(f.name || src?.name || 'file'), type: String(f.type || src?.type || '') });
         }
-        await putStep({ id: p0.id, sampleId: s.id, type: TYPES.includes(p0.type) ? p0.type : String(p0.type || 'Diğer'), date: String(p0.date || ''), equipment: String(p0.equipment || ''), operator: String(p0.operator || ''), result: RES[p0.result] ? p0.result : '', notes: String(p0.notes || ''), params: (Array.isArray(p0.params) ? p0.params : []).filter(obj).map(x => ({ k: String(x.k || ''), v: String(x.v ?? ''), u: String(x.u || '') })).filter(x => x.k), photos, createdAt: Number(p0.createdAt) || Date.now(), updatedAt: Number(p0.updatedAt) || Date.now() });
+        await putStep({ id: p0.id, sampleId: s.id, type: TYPES.includes(p0.type) ? p0.type : (TYPEMAP[p0.type] || String(p0.type || 'Other')), date: String(p0.date || ''), equipment: String(p0.equipment || ''), operator: String(p0.operator || ''), result: RES[p0.result] ? p0.result : '', notes: String(p0.notes || ''), params: (Array.isArray(p0.params) ? p0.params : []).filter(obj).map(x => ({ k: KEYMAP[x.k] || String(x.k || ''), v: String(x.v ?? ''), u: UNITMAP[x.u] || String(x.u || '') })).filter(x => x.k), photos, createdAt: Number(p0.createdAt) || Date.now(), updatedAt: Number(p0.updatedAt) || Date.now() });
       }
       await putSample(s); cur ? updated++ : added++; lastId = s.id;
     }
@@ -439,27 +447,27 @@ $('#fI').addEventListener('submit', async e => {
       await putCalib(k); kAdded++;
     }
     $('#dlgI').close();
-    if (lastId) { sel = lastId; location.hash = 'numuneler'; }
+    if (lastId) { sel = lastId; location.hash = 'samples'; }
     render();
-    note(`İçe aktarıldı: ${added} yeni, ${updated} güncellenen numune${kAdded ? `, ${kAdded} kalibrasyon` : ''}.`);
+    note(`Imported: ${added} new, ${updated} updated sample(s)${kAdded ? `, ${kAdded} calibration(s)` : ''}.`);
   } catch (err) { $('#errI').textContent = errMsg(err); $('#iOk').disabled = false; }
 });
 
 /* ---------- settings / install ---------- */
 $('#settingsBtn').addEventListener('click', async () => {
   const f = $('#fG'); f.me.value = me();
-  let txt = 'Veriler yalnızca bu cihazda, bu tarayıcıda saklanıyor.';
-  try { const e = await navigator.storage.estimate(); txt += ` Kullanılan: ${(e.usage / 1048576).toFixed(1)} MB / kullanılabilir ≈ ${(e.quota / 1073741824).toFixed(1)} GB.`; } catch {}
+  let txt = 'Data is stored on this device, in this browser.';
+  try { const e = await navigator.storage.estimate(); txt += ` Used: ${(e.usage / 1048576).toFixed(1)} MB / available ≈ ${(e.quota / 1073741824).toFixed(1)} GB.`; } catch {}
   let per = false; try { per = await navigator.storage.persisted(); } catch {}
-  txt += per ? ' Kalıcı depolama açık: tarayıcı yer açmak için bu verileri kendiliğinden silmez.' : ' Kalıcı depolama kapalı: tarayıcı yer darlığında verileri silebilir. Aşağıdaki düğmeyle açmayı dene ve yine de düzenli yedek al.';
-  const lb = ls.get('pd-lastBackup'); txt += lb ? ` Son yedek: ${lb}.` : ' Henüz yedek alınmadı.';
+  txt += per ? ' Persistent storage is on: the browser will not clear this data to free space.' : ' Persistent storage is off: the browser may clear this data when space runs low. Try turning it on below, and back up regularly.';
+  const lb = ls.get('pd-lastBackup'); txt += lb ? ` Last backup: ${lb}.` : ' No backup taken yet.';
   $('#gStore').textContent = txt; $('#gPersist').hidden = per; renderDriveSettings();
-  $('#gVer').textContent = `Sürüm ${VERSION}`;
+  $('#gVer').textContent = `Version ${VERSION}`;
   $('#dlgG').showModal();
 });
 $('#gPersist').addEventListener('click', async () => {
   let ok = false; try { ok = await navigator.storage.persist(); } catch {}
-  $('#gPersist').textContent = ok ? 'Kalıcı depolama açıldı' : 'Tarayıcı izin vermedi (önce uygulamayı ana ekrana kurmayı dene)';
+  $('#gPersist').textContent = ok ? 'Persistent storage enabled' : 'The browser refused (try installing the app to your home screen first)';
 });
 $('#fG').addEventListener('submit', e => { if (e.submitter?.value === 'ok') ls.set('pd-me', e.target.me.value.trim()); });
 let installEvt = null;
@@ -467,14 +475,14 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 $('#installBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; $('#installBtn').hidden = true; });
 addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
 
-/* ---------- SPL kalibrasyon ---------- */
+/* ---------- SPL calibration ---------- */
 const num = v => { const n = parseFloat(String(v ?? '').replace(/[−–]/g, '-').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 const fmtN = n => Number.isFinite(n) ? String(+n.toPrecision(3)) : '';
 const fmtV = n => Number.isFinite(n) ? String(+n.toPrecision(6)) : '';
 const autoDose = (i, v) => { const I = Math.abs(num(i)), V = num(v); return I > 0 && V > 0 ? I / V * 10 : NaN; }; // |pA| / (µm/s) = pC/µm = 10 nC/cm
 const negI = v => { const s = String(v ?? '').trim().replace(/[−–]/g, '-'); const n = num(s); return !isNaN(n) && n > 0 ? '-' + s.replace(/^\+/, '') : s; };
 const KF = ['date', 'sampleId', 'sampleCode', 'tipId', 'operator', 'temp', 'rh', 'atmosphere', 'pressure', 'bias', 'current', 'speed', 'dose', 'pattern', 'linewidth', 'result', 'notes'];
-const MXP = { bias: ['Bias', 'V'], current: ['Akım', 'pA'], speed: ['Hız', 'µm/s'] }, MXF = ['bias', 'current', 'speed', 'dose', 'linewidth', 'result'];
+const MXP = { bias: ['Bias', 'V'], current: ['Current', 'pA'], speed: ['Speed', 'µm/s'] }, MXF = ['bias', 'current', 'speed', 'dose', 'linewidth', 'result'];
 const isMx = k => k && k.mode === 'matrix' && k.mx && Array.isArray(k.mx.cells);
 const cellsOf = k => isMx(k) ? k.mx.cells.flat() : [];
 function cleanMx(m) {
@@ -495,8 +503,8 @@ function cleanCalib(k0) {
   return k;
 }
 async function putCalib(k) { await store.put('calibs', k); const i = K.findIndex(x => x.id === k.id); if (i < 0) K.push(k); else K[i] = k; persist(); }
-const sCode = k => (S.find(s => s.id === k.sampleId) || {}).code || (k.sampleCode ? k.sampleCode + ' (silinmiş)' : '—');
-const kTxt = k => low([sCode(k), ...KF.map(f => k[f]), RES[k.result], ...cellsOf(k).flatMap(c => [c.bias, c.current, c.speed, c.dose, c.linewidth, RES[c.result]]), isMx(k) ? 'matris' : ''].join(' '));
+const sCode = k => (S.find(s => s.id === k.sampleId) || {}).code || (k.sampleCode ? k.sampleCode + ' (deleted)' : '—');
+const kTxt = k => low([sCode(k), ...KF.map(f => k[f]), RES[k.result], ...cellsOf(k).flatMap(c => [c.bias, c.current, c.speed, c.dose, c.linewidth, RES[c.result]]), isMx(k) ? 'matrix' : ''].join(' '));
 function kRows() {
   const fs = $('#kS').value, ft = $('#kT').value;
   return K.filter(k => (!fs || k.sampleId === fs) && (!ft || k.tipId === ft) && (!q || kTxt(k).includes(q)));
@@ -508,12 +516,12 @@ const rng = (k, f) => {
 };
 const resCount = k => { const c = r => cellsOf(k).filter(x => x.result === r).length; return [['iyi', c('iyi')], ['orta', c('orta')], ['kotu', c('kotu')]].filter(x => x[1]); };
 const KCOLS = [
-  ['date', 'Tarih'], ['kind', 'Tür'], ['sample', 'Numune'], ['tipId', 'Uç'], ['temp', 'T (°C)', 1], ['rh', 'Nem (%)', 1], ['atmosphere', 'Ortam'],
-  ['bias', 'Bias (V)', 1], ['current', 'Akım (pA)', 1], ['speed', 'Hız (µm/s)', 1], ['dose', 'Doz (nC/cm)', 1], ['linewidth', 'Hat (nm)', 1], ['result', 'Sonuç']
+  ['date', 'Date'], ['kind', 'Type'], ['sample', 'Sample'], ['tipId', 'Tip'], ['temp', 'T (°C)', 1], ['rh', 'RH (%)', 1], ['atmosphere', 'Ambient'],
+  ['bias', 'Bias (V)', 1], ['current', 'Current (pA)', 1], ['speed', 'Speed (µm/s)', 1], ['dose', 'Dose (nC/cm)', 1], ['linewidth', 'Line (nm)', 1], ['result', 'Result']
 ];
 const kVal = (k, c) => {
   if (c === 'sample') return sCode(k);
-  if (c === 'kind') return isMx(k) ? `${k.mx.rows}×${k.mx.cols}` : 'Tek';
+  if (c === 'kind') return isMx(k) ? `${k.mx.rows}×${k.mx.cols}` : 'Single';
   if (c === 'result') return isMx(k) ? (resCount(k).find(x => x[0] === 'iyi') || [0, 0])[1] * 10 : ({ iyi: 3, orta: 2, kotu: 1 })[k.result] || 0;
   if (isMx(k) && ['bias', 'current', 'speed', 'dose', 'linewidth'].includes(c)) { const v = cellsOf(k).map(x => num(x[c])).filter(n => !isNaN(n)); return v.length ? Math.min(...v) : ''; }
   return k[c] || '';
@@ -527,26 +535,26 @@ function kPoints() {
 }
 function renderCalib() {
   const sv = $('#kS').value, tv = $('#kT').value;
-  $('#kS').innerHTML = '<option value="">Tüm numuneler</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
+  $('#kS').innerHTML = '<option value="">All samples</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
   $('#kS').value = S.some(s => s.id === sv) ? sv : '';
   const tips = allTips();
-  $('#kT').innerHTML = '<option value="">Tüm uçlar</option>' + tips.map(t => `<option>${esc(t)}</option>`).join('');
+  $('#kT').innerHTML = '<option value="">All tips</option>' + tips.map(t => `<option>${esc(t)}</option>`).join('');
   $('#kT').value = tips.includes(tv) ? tv : '';
   $('#tipList').innerHTML = tips.map(t => `<option value="${esc(t)}">`).join('');
   const rows = kRows();
   const isN = c => (KCOLS.find(x => x[0] === c) || [])[2];
   rows.sort((a, b) => { const A = kVal(a, kSortK), B = kVal(b, kSortK); if (isN(kSortK)) { const x = num(A), y = num(B); return ((isNaN(x) ? Infinity : x) - (isNaN(y) ? Infinity : y)) * kSortD || 0; } return String(A).localeCompare(String(B), 'tr', { numeric: true }) * kSortD; });
   const all = rows.flatMap(k => isMx(k) ? cellsOf(k).map(c => c.result) : [k.result]), cnt = r => all.filter(x => x === r).length, nMx = rows.filter(isMx).length;
-  $('#kSum').innerHTML = `<span><b>${rows.length}</b>kayıt${nMx ? ` (${nMx} matris)` : ''}</span><span><b style="color:var(--ok)">${cnt('iyi')}</b>iyi</span><span><b style="color:var(--mid)">${cnt('orta')}</b>orta</span><span><b style="color:var(--bad)">${cnt('kotu')}</b>kötü</span>`;
-  if (!rows.length) $('#kTbl').innerHTML = `<p class="empty">${K.length ? 'Filtreye uyan kalibrasyon yok.' : 'Henüz SPL kalibrasyonu yok. "+ Kalibrasyon ekle" ile tek bir deneme ya da 3×3, 4×4 gibi bir doz matrisi girebilirsin.'}</p>`;
-  else $('#kTbl').innerHTML = `<table><thead><tr>${KCOLS.map(([c, l]) => `<th data-k="${c}"${kSortK === c ? ` aria-sort="${kSortD > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(l)}</th>`).join('')}<th>Not</th></tr></thead><tbody>${rows.map(k => `<tr data-k="${esc(k.id)}">${KCOLS.map(([c, , n]) => c === 'result' ? `<td>${resCell(k)}</td>` : `<td class="${n ? 'n' : ['date', 'sample', 'tipId', 'kind'].includes(c) ? 'mono' : ''}">${esc(c === 'kind' || c === 'sample' ? kVal(k, c) : rng(k, c))}</td>`).join('')}<td class="nt">${esc((k.notes || '').slice(0, 120))}${(k.photos || []).length ? ` · ${k.photos.length} dosya` : ''}</td></tr>`).join('')}</tbody></table>`;
+  $('#kSum').innerHTML = `<span><b>${rows.length}</b>records${nMx ? ` (${nMx} matrix)` : ''}</span><span><b style="color:var(--ok)">${cnt('iyi')}</b>good</span><span><b style="color:var(--mid)">${cnt('orta')}</b>fair</span><span><b style="color:var(--bad)">${cnt('kotu')}</b>poor</span>`;
+  if (!rows.length) $('#kTbl').innerHTML = `<p class="empty">${K.length ? 'No calibrations match the filter.' : 'No SPL calibrations yet. Use "+ Add calibration" to log a single run or a dose matrix such as 3×3 or 4×4.'}</p>`;
+  else $('#kTbl').innerHTML = `<table><thead><tr>${KCOLS.map(([c, l]) => `<th data-k="${c}"${kSortK === c ? ` aria-sort="${kSortD > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(l)}</th>`).join('')}<th>Notes</th></tr></thead><tbody>${rows.map(k => `<tr data-k="${esc(k.id)}">${KCOLS.map(([c, , n]) => c === 'result' ? `<td>${resCell(k)}</td>` : `<td class="${n ? 'n' : ['date', 'sample', 'tipId', 'kind'].includes(c) ? 'mono' : ''}">${esc(c === 'kind' || c === 'sample' ? kVal(k, c) : rng(k, c))}</td>`).join('')}<td class="nt">${esc((k.notes || '').slice(0, 120))}${(k.photos || []).length ? ` · ${k.photos.length} file(s)` : ''}</td></tr>`).join('')}</tbody></table>`;
   drawK();
 }
 function drawK() {
   if (view() !== 'k') return;
   const pts = kPoints();
   $('#kFigWrap').hidden = pts.length < 2;
-  $('#kFigNote').textContent = pts.length < 2 && K.length ? 'Grafik için en az iki noktada (tek kayıt ya da matris hücresi) doz ve hat genişliği girilmiş olmalı.' : '';
+  $('#kFigNote').textContent = pts.length < 2 && K.length ? 'The chart needs dose and line width on at least two points (single runs or matrix cells).' : '';
   if (pts.length < 2) return;
   const fig = $('#kFig'), svg = $('#kSvg'), W = fig.clientWidth, H = fig.clientHeight; if (!W || !H) return;
   const m = { l: 52, r: 18, t: 16, b: 34 };
@@ -561,7 +569,7 @@ function drawK() {
   h += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" style="stroke:var(--mut)"/>`;
   pts.forEach(p => {
     const st = `fill:${col[p.res] || 'var(--si)'};stroke:var(--bg);stroke-width:2`, X = sx(p.x), Y = sy(p.y);
-    const t = `<title>${esc(`${sCode(p.k)} · ${p.k.date} · uç ${p.k.tipId || '—'}${p.cell ? ` · matris hücresi ${p.cell[0]},${p.cell[1]}` : ''} · ${p.c.bias || '?'} V, ${p.c.current || '?'} pA, ${p.c.speed || '?'} µm/s → ${p.x} nC/cm, ${p.y} nm`)}</title>`;
+    const t = `<title>${esc(`${sCode(p.k)} · ${p.k.date} · tip ${p.k.tipId || '—'}${p.cell ? ` · matrix cell ${p.cell[0]},${p.cell[1]}` : ''} · ${p.c.bias || '?'} V, ${p.c.current || '?'} pA, ${p.c.speed || '?'} µm/s → ${p.x} nC/cm, ${p.y} nm`)}</title>`;
     h += p.cell ? `<rect x="${X - 6}" y="${Y - 6}" width="12" height="12" rx="2" style="${st}">${t}</rect>` : `<circle cx="${X}" cy="${Y}" r="6" style="${st}">${t}</circle>`;
   });
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = h;
@@ -574,7 +582,7 @@ $('#kTbl').addEventListener('click', e => {
   const r = e.target.closest('tr[data-k]'); if (r) openK(K.find(k => k.id === r.dataset.k));
 });
 
-/* matris editörü */
+/* matrix editor */
 let mxCells = [], mxV = 'p';
 const fK = $('#fK');
 for (const n of ['mxRows', 'mxCols']) fK[n].innerHTML = Array.from({ length: 10 }, (_, i) => `<option>${i + 1}</option>`).join('');
@@ -582,7 +590,7 @@ const thirdP = () => Object.keys(MXP).find(p => p !== fK.mxRowP.value && p !== f
 function genUI(vals) {
   const cur = vals || Object.fromEntries([...fK.querySelectorAll('#genBody input')].map(i => [i.name, i.value]));
   const t = thirdP();
-  $('#genBody').innerHTML = Object.entries(MXP).map(([p, [l, u]]) => `<tr><th style="text-align:left">${esc(l)} (${esc(u)})${p === fK.mxRowP.value ? ' · satır' : p === fK.mxColP.value ? ' · sütun' : ' · sabit'}</th><td><input name="g_${p}_s" class="mono" inputmode="text" value="${esc(cur['g_' + p + '_s'] || '')}"></td><td><input name="g_${p}_d" class="mono" inputmode="text" value="${p === t ? '' : esc(cur['g_' + p + '_d'] || '')}" ${p === t ? 'disabled placeholder="—"' : ''}></td></tr>`).join('');
+  $('#genBody').innerHTML = Object.entries(MXP).map(([p, [l, u]]) => `<tr><th style="text-align:left">${esc(l)} (${esc(u)})${p === fK.mxRowP.value ? ' · rows' : p === fK.mxColP.value ? ' · columns' : ' · fixed'}</th><td><input name="g_${p}_s" class="mono" inputmode="text" value="${esc(cur['g_' + p + '_s'] || '')}"></td><td><input name="g_${p}_d" class="mono" inputmode="text" value="${p === t ? '' : esc(cur['g_' + p + '_d'] || '')}" ${p === t ? 'disabled placeholder="—"' : ''}></td></tr>`).join('');
 }
 function sizeMx() {
   const R = +fK.mxRows.value, C = +fK.mxCols.value;
@@ -597,7 +605,7 @@ function drawMx() {
     const a = `data-r="${r}" data-c="${ci}"`;
     const inner = mxV === 'p'
       ? Object.entries(MXP).map(([p, [, u]]) => `<div class="u"><input ${a} data-f="${p}" value="${esc(c[p])}" class="mono" inputmode="text" aria-label="${esc(MXP[p][0])} ${r + 1},${ci + 1}"><span>${esc(u)}</span></div>`).join('') + `<div class="dz" data-dz="${r}-${ci}">${c.dose ? esc(c.dose) + ' nC/cm' : '— nC/cm'}</div>`
-      : `<div class="dz">${esc(c.bias || '?')} V · ${esc(c.current || '?')} pA<br>${esc(c.speed || '?')} µm/s</div><div class="dz"><b>${esc(c.dose || '—')}</b> nC/cm</div><div class="u"><input ${a} data-f="linewidth" value="${esc(c.linewidth)}" class="mono" inputmode="decimal" placeholder="hat" aria-label="Hat genişliği ${r + 1},${ci + 1}"><span>nm</span></div><select ${a} data-f="result" aria-label="Sonuç ${r + 1},${ci + 1}"><option value="">—</option>${Object.entries(RES).map(([v, l]) => `<option value="${v}"${c.result === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      : `<div class="dz">${esc(c.bias || '?')} V · ${esc(c.current || '?')} pA<br>${esc(c.speed || '?')} µm/s</div><div class="dz"><b>${esc(c.dose || '—')}</b> nC/cm</div><div class="u"><input ${a} data-f="linewidth" value="${esc(c.linewidth)}" class="mono" inputmode="decimal" placeholder="line" aria-label="Line width ${r + 1},${ci + 1}"><span>nm</span></div><select ${a} data-f="result" aria-label="Result ${r + 1},${ci + 1}"><option value="">—</option>${Object.entries(RES).map(([v, l]) => `<option value="${v}"${c.result === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     return `<td class="${c.result ? 'r-' + esc(c.result) : ''}">${inner}</td>`;
   }).join('')}</tr>`).join('');
   $('#mxGrid').innerHTML = head + body;
@@ -630,7 +638,7 @@ $('#mxFill').addEventListener('click', () => {
     cellDose(c);
   }));
   mxV = 'p'; drawMx();
-  $('#errK').textContent = miss.length ? `${miss.map(p => MXP[p][0]).join(', ')} için başlangıç değeri girilmedi; bu hücreleri elle doldurabilirsin.` : '';
+  $('#errK').textContent = miss.length ? `No start value for ${miss.map(p => MXP[p][0]).join(', ')}; you can fill those cells by hand.` : '';
 });
 function setMode(m) {
   for (const r of fK.querySelectorAll('[name=mode]')) r.checked = r.value === m;
@@ -644,14 +652,14 @@ const drawKPh = () => { $('#kPh').innerHTML = kPhotos.map(f => thumb(f, 'edit'))
 function doseHint() {
   const d = autoDose(fK.current.value, fK.speed.value);
   if (!doseTouched && !isNaN(d)) fK.dose.value = fmtN(d);
-  $('#kDoseHint').textContent = isNaN(d) ? 'Akım ve hız girilince |I|/v\'den hesaplanır.' : `|I|/v = ${fmtN(d)} nC/cm${doseTouched && fmtN(d) !== fK.dose.value ? ' (elle değiştirildi)' : ''}`;
+  $('#kDoseHint').textContent = isNaN(d) ? 'Calculated from |I|/v once current and speed are entered.' : `|I|/v = ${fmtN(d)} nC/cm${doseTouched && fmtN(d) !== fK.dose.value ? ' (edited by hand)' : ''}`;
 }
 function openK(k) {
   editK = k || null; kPhotos = [...(k?.photos || [])]; kFresh = [];
   const f = fK;
-  $('#dlgKTitle').textContent = k ? 'Kalibrasyonu düzenle' : 'Kalibrasyon ekle';
+  $('#dlgKTitle').textContent = k ? 'Edit calibration' : 'Add calibration';
   $('#errK').textContent = ''; $('#kPhMsg').textContent = ''; $('#kPhIn').value = ''; $('#kDel').hidden = !k;
-  f.sampleId.innerHTML = '<option value="">— numunesiz —</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
+  f.sampleId.innerHTML = '<option value="">— no sample —</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
   const last = !k && K.length ? [...K].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] : null;
   KF.forEach(n => { if (f[n] && n !== 'sampleId') f[n].value = k ? (k[n] || '') : ''; });
   if (k) f.sampleId.value = S.some(s => s.id === k.sampleId) ? k.sampleId : '';
@@ -682,9 +690,9 @@ $('#kPh').addEventListener('click', e => { const b = e.target.closest('[data-rm]
 $('#kPhIn').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
   for (const [i, file] of files.entries()) {
-    $('#kPhMsg').textContent = `Ekleniyor ${i + 1}/${files.length}: ${file.name}`;
+    $('#kPhMsg').textContent = `Adding ${i + 1}/${files.length}: ${file.name}`;
     try { const b = await shrink(file), id = uid(), type = b.type || file.type || 'application/octet-stream'; await store.put('files', { id, name: file.name, type, blob: b }); kPhotos.push({ id, name: file.name, type }); kFresh.push(id); drawKPh(); }
-    catch (err) { $('#kPhMsg').textContent = `${file.name} eklenemedi: ${errMsg(err)}`; return; }
+    catch (err) { $('#kPhMsg').textContent = `Could not add ${file.name}: ${errMsg(err)}`; return; }
   }
   $('#kPhMsg').textContent = '';
 });
@@ -697,12 +705,12 @@ fK.addEventListener('submit', async e => {
   if (fK.classList.contains('matrix')) {
     sizeMx();
     const cells = mxCells.map(r => r.map(c => { const o = { ...c, current: negI(c.current) }; cellDose(o); return o; }));
-    if (!cells.flat().some(c => c.bias || c.current || c.speed)) { $('#errK').textContent = 'Matriste en az bir hücreye parametre gir ya da "Matrisi bu değerlerle doldur"u kullan.'; return; }
+    if (!cells.flat().some(c => c.bias || c.current || c.speed)) { $('#errK').textContent = 'Enter parameters in at least one matrix cell, or use "Fill matrix with these values".'; return; }
     const gen = Object.fromEntries([...fK.querySelectorAll('#genBody input')].map(i => [i.name, i.value.trim()]));
     Object.assign(k, { bias: '', current: '', speed: '', dose: '', linewidth: '', result: '', mode: 'matrix', mx: { rows: cells.length, cols: cells[0].length, rowP: f.mxRowP.value, colP: f.mxColP.value, gen, cells } });
   } else {
     k.current = negI(k.current);
-    if (!['current', 'speed', 'dose', 'temp', 'rh', 'linewidth', 'bias'].some(n => k[n])) { $('#errK').textContent = 'En az bir ölçüm ya da parametre gir.'; return; }
+    if (!['current', 'speed', 'dose', 'temp', 'rh', 'linewidth', 'bias'].some(n => k[n])) { $('#errK').textContent = 'Enter at least one measurement or parameter.'; return; }
   }
   try {
     const removed = (editK?.photos || []).filter(o => !kPhotos.some(p => p.id === o.id));
@@ -715,25 +723,25 @@ $('#dlgK').addEventListener('close', async () => { const f = kFresh; kFresh = []
 $('#kDel').addEventListener('click', async () => {
   const k = editK; if (!k) return;
   $('#dlgK').close();
-  if (await ask('Kalibrasyonu sil', `${k.date || 'Tarihsiz'} tarihli ${isMx(k) ? `${k.mx.rows}×${k.mx.cols} matris ` : ''}kalibrasyon (uç ${k.tipId || '—'}) ve ${(k.photos || []).length} dosyası bu cihazdan kalıcı olarak silinecek. Geri alınamaz.`)) {
+  if (await ask('Delete calibration', `The ${isMx(k) ? `${k.mx.rows}×${k.mx.cols} matrix ` : ''}calibration from ${k.date || 'no date'} (tip ${k.tipId || '—'}) and its ${(k.photos || []).length} file(s) will be permanently deleted from this device. This cannot be undone.`, 'Delete')) {
     try { await store.del('calibs', k.id); for (const f of k.photos || []) await delFile(f.id); K = K.filter(x => x.id !== k.id); render(); } catch (err) { note(errMsg(err)); }
   }
 });
 $('#kCsv').addEventListener('click', () => {
   const c = v => { v = String(v ?? ''); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['tarih', 'numune', 'uc_id', 'operator', 'kayit_turu', 'hucre', 'sicaklik_C', 'bagil_nem_%', 'ortam', 'basinc', 'bias_V', 'akim_pA', 'hiz_um_s', 'doz_nC_cm', 'desen', 'hat_genisligi_nm', 'sonuc', 'notlar'];
+  const head = ['date', 'sample', 'tip_id', 'operator', 'record_type', 'cell', 'temperature_C', 'rel_humidity_%', 'ambient', 'pressure', 'bias_V', 'current_pA', 'speed_um_s', 'dose_nC_cm', 'pattern', 'line_width_nm', 'result', 'notes'];
   const lines = [head.join(',')];
   const line = (k, kind, cell, x) => lines.push([k.date, sCode(k), k.tipId, k.operator, kind, cell, k.temp, k.rh, k.atmosphere, k.pressure, x.bias, x.current, x.speed, x.dose, k.pattern, x.linewidth, RES[x.result] || '', k.notes].map(c).join(','));
   kRows().sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(k => {
-    if (isMx(k)) k.mx.cells.forEach((row, r) => row.forEach((x, ci) => line(k, `matris ${k.mx.rows}x${k.mx.cols}`, `${r + 1},${ci + 1}`, x)));
-    else line(k, 'tek', '', k);
+    if (isMx(k)) k.mx.cells.forEach((row, r) => row.forEach((x, ci) => line(k, `matrix ${k.mx.rows}x${k.mx.cols}`, `${r + 1},${ci + 1}`, x)));
+    else line(k, 'single', '', k);
   });
-  deliver(`spl-kalibrasyon-${today()}.csv`, new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }), 'SPL kalibrasyon');
+  deliver(`spl-calibration-${today()}.csv`, new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }), 'SPL calibration');
 });
 
 /* ---------- SPL log book ---------- */
-const stepTip = p => ((p.params || []).find(x => x.k === 'Uç ID') || {}).v || '';
-function allTips() { return [...new Set([...K.map(k => k.tipId), ...P.filter(p => p.type === 'FE-SPL yazım').map(stepTip)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true })); }
+const stepTip = p => ((p.params || []).find(x => x.k === 'Tip ID') || {}).v || '';
+function allTips() { return [...new Set([...K.map(k => k.tipId), ...P.filter(p => p.type === SPLT).map(stepTip)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true })); }
 function mxView(k) {
   const cp = k.mx.colP, rp = k.mx.rowP;
   return `<div class="scroll" style="margin-top:8px"><table class="mxg mxv"><tr><th></th>${k.mx.cells[0].map((c, i) => `<th>${i + 1}<br><span class="hint">${esc(c[cp] ? c[cp] + ' ' + MXP[cp][1] : '')}</span></th>`).join('')}</tr>${k.mx.cells.map((row, r) => `<tr><th>${r + 1}<br><span class="hint">${esc(row[0][rp] ? row[0][rp] + ' ' + MXP[rp][1] : '')}</span></th>${row.map(c => `<td class="${c.result ? 'r-' + esc(c.result) : ''}">${esc(c.bias || '—')} V<br>${esc(c.current || '—')} pA<br>${esc(c.speed || '—')} µm/s<br><b>${esc(c.dose || '—')}</b> nC/cm${c.linewidth ? `<br>${esc(c.linewidth)} nm` : ''}</td>`).join('')}</tr>`).join('')}</table></div>`;
@@ -743,36 +751,36 @@ const u = (v, unit) => v ? `${v} ${unit}` : '';
 function lbEntries() {
   return [
     ...K.map(k => ({ t: 'cal', id: k.id, date: k.date || '', ts: k.createdAt || 0, sampleId: k.sampleId, tip: k.tipId || '', txt: kTxt(k), x: k })),
-    ...P.filter(p => p.type === 'FE-SPL yazım').map(p => ({ t: 'step', id: p.id, date: p.date || '', ts: p.createdAt || 0, sampleId: p.sampleId, tip: stepTip(p), txt: stepTxt(p) + ' ' + low((S.find(s => s.id === p.sampleId) || {}).code), x: p }))
+    ...P.filter(p => p.type === SPLT).map(p => ({ t: 'step', id: p.id, date: p.date || '', ts: p.createdAt || 0, sampleId: p.sampleId, tip: stepTip(p), txt: stepTxt(p) + ' ' + low((S.find(s => s.id === p.sampleId) || {}).code), x: p }))
   ];
 }
 function renderLog() {
   const tv = $('#lTip').value, sv = $('#lS').value, ty = $('#lType').value;
   const tips = allTips();
-  $('#lTip').innerHTML = '<option value="">Tüm uçlar</option>' + tips.map(t => `<option>${esc(t)}</option>`).join(''); $('#lTip').value = tips.includes(tv) ? tv : '';
-  $('#lS').innerHTML = '<option value="">Tüm numuneler</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join(''); $('#lS').value = S.some(s => s.id === sv) ? sv : '';
+  $('#lTip').innerHTML = '<option value="">All tips</option>' + tips.map(t => `<option>${esc(t)}</option>`).join(''); $('#lTip').value = tips.includes(tv) ? tv : '';
+  $('#lS').innerHTML = '<option value="">All samples</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join(''); $('#lS').value = S.some(s => s.id === sv) ? sv : '';
   const ft = $('#lTip').value, fs = $('#lS').value;
   const rows = lbEntries().filter(e => (!ty || e.t === ty) && (!ft || e.tip === ft) && (!fs || e.sampleId === fs) && (!q || e.txt.includes(q)))
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.ts - a.ts);
-  $('#lSum').innerHTML = `<span><b>${rows.filter(e => e.t === 'cal').length}</b>kalibrasyon</span><span><b>${rows.filter(e => e.t === 'step').length}</b>FE-SPL proses adımı</span>`;
-  if (!rows.length) { $('#book').innerHTML = `<p class="empty" style="padding:20px 18px 20px 122px">${lbEntries().length ? 'Filtreye uyan kayıt yok.' : 'Log book, SPL kalibrasyonlarını ve "FE-SPL yazım" proses adımlarını tarih sırasıyla burada toplar. Henüz kayıt yok.'}</p>`; return; }
+  $('#lSum').innerHTML = `<span><b>${rows.filter(e => e.t === 'cal').length}</b>calibrations</span><span><b>${rows.filter(e => e.t === 'step').length}</b>FE-SPL process steps</span>`;
+  if (!rows.length) { $('#book').innerHTML = `<p class="empty" style="padding:20px 18px 20px 122px">${lbEntries().length ? 'No entries match the filter.' : 'The log book collects SPL calibrations and "FE-SPL writing" process steps here in date order. No entries yet.'}</p>`; return; }
   let html = '', day = null;
   for (const e of rows) {
-    if (e.date !== day) { day = e.date; html += `<div class="lday">${esc(day ? new Date(day + 'T12:00').toLocaleDateString('tr', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Tarihsiz')}</div>`; }
-    const time = e.ts ? new Date(e.ts).toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' }) : '';
+    if (e.date !== day) { day = e.date; html += `<div class="lday">${esc(day ? new Date(day + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Undated')}</div>`; }
+    const time = e.ts ? new Date(e.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
     const smp = S.find(s => s.id === e.sampleId);
     let body;
     if (e.t === 'cal') {
       const k = e.x;
-      body = `<h3>${isMx(k) ? `Doz matrisi ${k.mx.rows}×${k.mx.cols}` : 'Kalibrasyon'}<span>${esc(sCode(k))}${k.tipId ? ' · uç ' + esc(k.tipId) : ''}${k.operator ? ' · ' + esc(k.operator) : ''}</span>${isMx(k) ? resCell(k) : resBadge(k.result)}</h3>`
-        + chips([['T', u(k.temp, '°C')], ['Nem', u(k.rh, '%')], ['Ortam', k.atmosphere], ['Basınç', k.pressure], ['Desen', k.pattern]])
-        + (isMx(k) ? mxView(k) : chips([['Bias', u(k.bias, 'V')], ['Akım', u(k.current, 'pA')], ['Hız', u(k.speed, 'µm/s')], ['Doz', u(k.dose, 'nC/cm')], ['Hat', u(k.linewidth, 'nm')]]));
+      body = `<h3>${isMx(k) ? `Dose matrix ${k.mx.rows}×${k.mx.cols}` : 'Calibration'}<span>${esc(sCode(k))}${k.tipId ? ' · tip ' + esc(k.tipId) : ''}${k.operator ? ' · ' + esc(k.operator) : ''}</span>${isMx(k) ? resCell(k) : resBadge(k.result)}</h3>`
+        + chips([['T', u(k.temp, '°C')], ['RH', u(k.rh, '%')], ['Ambient', k.atmosphere], ['Pressure', k.pressure], ['Pattern', k.pattern]])
+        + (isMx(k) ? mxView(k) : chips([['Bias', u(k.bias, 'V')], ['Current', u(k.current, 'pA')], ['Speed', u(k.speed, 'µm/s')], ['Dose', u(k.dose, 'nC/cm')], ['Line', u(k.linewidth, 'nm')]]));
     } else {
       const p = e.x;
-      body = `<h3>FE-SPL yazım<span>${esc(smp ? smp.code + ' · ' + smp.name : '—')}${p.equipment ? ' · ' + esc(p.equipment) : ''}${p.operator ? ' · ' + esc(p.operator) : ''}</span>${resBadge(p.result)}</h3>` + chips((p.params || []).map(x => [x.k, fmtP(x)]));
+      body = `<h3>FE-SPL writing<span>${esc(smp ? smp.code + ' · ' + smp.name : '—')}${p.equipment ? ' · ' + esc(p.equipment) : ''}${p.operator ? ' · ' + esc(p.operator) : ''}</span>${resBadge(p.result)}</h3>` + chips((p.params || []).map(x => [x.k, fmtP(x)]));
     }
     const ph = (e.x.photos || []).length ? `<div class="ph">${e.x.photos.map(f => thumb(f, 'view')).join('')}</div>` : '';
-    html += `<div class="lent" data-t="${e.t}" data-id="${esc(e.id)}"><div class="lt">${esc(time)}<b class="${e.t === 'cal' ? 'cal' : ''}">${e.t === 'cal' ? 'Kalibrasyon' : 'Proses'}</b></div><div>${body}${e.x.notes ? `<p>${esc(e.x.notes)}</p>` : ''}${ph}</div></div>`;
+    html += `<div class="lent" data-t="${e.t}" data-id="${esc(e.id)}"><div class="lt">${esc(time)}<b class="${e.t === 'cal' ? 'cal' : ''}">${e.t === 'cal' ? 'Calibration' : 'Process'}</b></div><div>${body}${e.x.notes ? `<p>${esc(e.x.notes)}</p>` : ''}${ph}</div></div>`;
   }
   $('#book').innerHTML = html; hydrate($('#book'));
 }
@@ -785,7 +793,12 @@ $('#book').addEventListener('click', async e => {
   else { const p = P.find(x => x.id === en.dataset.id); if (p) { sel = p.sampleId; openP(p); } }
 });
 
-/* eski kayıtları dönüştür: akım negatif, "Emisyon akımı" → "Akım setpoint" */
+/* 1.5: Turkish step types, parameter names and statuses → English (idempotent; also runs after sync) */
+async function migrate15() {
+  for (const s of [...S]) if (STATMAP[s.status]) await putSample({ ...s, status: STATMAP[s.status], updatedAt: Date.now() });
+  for (const p of [...P]) if (isTR(p)) await putStep({ ...enStep(p), updatedAt: Date.now() });
+}
+/* migrate old records: negative current, "Emisyon akımı" → "Akım setpoint" */
 async function migrate14() {
   if (ls.get('pd-mig14')) return;
   for (const k of [...K]) if (!isMx(k) && num(k.current) > 0) await putCalib({ ...k, current: negI(k.current), updatedAt: Date.now() });
@@ -815,34 +828,34 @@ const GD = {
     if (window.google?.accounts?.oauth2) return Promise.resolve();
     if (!this.loading) this.loading = new Promise((res, rej) => {
       const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = () => res(); s.onerror = () => { this.loading = null; rej(new Error('Google bağlantısı yüklenemedi. İnternet bağlantını kontrol et.')); };
+      s.onload = () => res(); s.onerror = () => { this.loading = null; rej(new Error('Could not load Google sign-in. Check your internet connection.')); };
       document.head.appendChild(s);
     });
     return this.loading;
   },
   async auth(interactive) {
     if (this.valid()) return this.token;
-    if (!interactive) throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true });
+    if (!interactive) throw Object.assign(new Error('The Drive session expired.'), { auth: true });
     await this.lib();
     return new Promise((res, rej) => {
       const c = google.accounts.oauth2.initTokenClient({
         client_id: CLIENT_ID, scope: SCOPE, prompt: '',
         callback: r => {
-          if (r.error) return rej(new Error('Google izni alınamadı: ' + r.error));
-          if (google.accounts.oauth2.hasGrantedAllScopes && !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(new Error('Drive izni verilmedi. Bağlanırken izin kutusunu işaretlemen gerekiyor.'));
+          if (r.error) return rej(new Error('Google permission was not granted: ' + r.error));
+          if (google.accounts.oauth2.hasGrantedAllScopes && !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(new Error('Drive access was not granted. Tick the permission box when connecting.'));
           this.token = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
           ls.set('pd-gTok', JSON.stringify({ t: this.token, e: this.exp })); res(this.token);
         },
-        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google penceresi kapatıldı.' : e?.type === 'popup_failed_to_open' ? 'Google penceresi açılamadı (açılır pencere engelleyiciyi kontrol et).' : 'Google girişi tamamlanamadı.'))
+        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'The Google window was closed.' : e?.type === 'popup_failed_to_open' ? 'The Google window could not open (check the pop-up blocker).' : 'Google sign-in did not complete.'))
       });
       c.requestAccessToken();
     });
   },
   async api(path, opt = {}) {
-    if (!this.valid()) throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true });
+    if (!this.valid()) throw Object.assign(new Error('The Drive session expired.'), { auth: true });
     const r = await fetch('https://www.googleapis.com' + path, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + this.token } });
-    if (r.status === 401) { this.token = null; ls.set('pd-gTok', ''); throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true }); }
-    if (!r.ok) throw new Error(`Drive hatası ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    if (r.status === 401) { this.token = null; ls.set('pd-gTok', ''); throw Object.assign(new Error('The Drive session expired.'), { auth: true }); }
+    if (!r.ok) throw new Error(`Drive error ${r.status}: ${(await r.text()).slice(0, 160)}`);
     return r;
   },
   async list() {
@@ -884,13 +897,13 @@ function syncUI(state, text) {
   b.className = state === 'warn' ? 'sync-warn' : 'sync-ok';
   b.textContent = text || lastSyncText();
 }
-function lastSyncText() { const t = Number(ls.get('pd-lastSync')); if (!t) return 'Drive: henüz yok'; const d = new Date(t); return `Drive ✓ ${d.toLocaleDateString('tr') === new Date().toLocaleDateString('tr') ? '' : d.toLocaleDateString('tr', { day: 'numeric', month: 'short' }) + ' '}${d.toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' })}`; }
-function scheduleSync() { if (!driveOn() || !GD.valid()) { if (driveOn()) syncUI('warn', 'Drive: senkronize et'); return; } clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 4000); }
+function lastSyncText() { const t = Number(ls.get('pd-lastSync')); if (!t) return 'Drive: not yet'; const d = new Date(t); return `Drive ✓ ${d.toLocaleDateString('en-GB') === new Date().toLocaleDateString('en-GB') ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' '}${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`; }
+function scheduleSync() { if (!driveOn() || !GD.valid()) { if (driveOn()) syncUI('warn', 'Drive: sync now'); return; } clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 4000); }
 async function sync(interactive) {
   if (!driveOn()) return;
   if (syncing) { syncAgain = true; return; }
-  if (!navigator.onLine) { syncUI('warn', 'Drive: çevrimdışı'); return; }
-  syncing = true; syncUI('busy', 'Senkronize ediliyor…');
+  if (!navigator.onLine) { syncUI('warn', 'Drive: offline'); return; }
+  syncing = true; syncUI('busy', 'Syncing…');
   try {
     await GD.auth(interactive);
     const files = await GD.list();
@@ -906,24 +919,25 @@ async function sync(interactive) {
       await applyMerged('samples', S, mS); await applyMerged('steps', P, mP); await applyMerged('calibs', K, mK);
     } finally { inSync = false; }
     S = mS; P = mP; K = mK;
-    // fotoğraflar: Drive'da f_<id> adıyla bir kere yüklenir, değişmez
+    // images: uploaded once to Drive as f_<id>, never changed
     const remoteF = new Map(files.filter(f => f.name.startsWith('f_')).map(f => [f.name.slice(2), f.id]));
     const refs = new Map(); for (const r of [...mP, ...mK]) for (const f of r.photos || []) refs.set(f.id, f);
     let up = 0, down = 0;
     for (const [id, meta] of refs) {
       const local = await store.get('files', id);
-      if (local && !remoteF.has(id)) { syncUI('busy', `Fotoğraf yükleniyor ${++up}`); await GD.put('f_' + id, local.blob); }
-      else if (!local && remoteF.has(id)) { syncUI('busy', `Fotoğraf iniyor ${++down}`); const blob = await (await GD.get(remoteF.get(id))).blob(); await store.put('files', { id, name: meta.name || 'dosya', type: meta.type || blob.type, blob }); }
+      if (local && !remoteF.has(id)) { syncUI('busy', `Uploading image ${++up}`); await GD.put('f_' + id, local.blob); }
+      else if (!local && remoteF.has(id)) { syncUI('busy', `Downloading image ${++down}`); const blob = await (await GD.get(remoteF.get(id))).blob(); await store.put('files', { id, name: meta.name || 'file', type: meta.type || blob.type, blob }); }
     }
     const body = new Blob([JSON.stringify({ app: 'proses-defteri', format: 2, updatedAt: Date.now(), by: me(), samples: mS, steps: mP, calibs: mK, tombs: tb })], { type: 'application/json' });
     await GD.put('defter.json', body, snap?.id);
     ls.set('pd-lastSync', String(Date.now()));
+    if (S.some(s => STATMAP[s.status]) || P.some(isTR)) { try { await migrate15(); } catch {} }
     syncUI('ok', lastSyncText());
     if (S.length && !S.some(s => s.id === sel)) sel = null;
     render();
   } catch (err) {
-    if (err?.auth) syncUI('warn', 'Drive: senkronize et');
-    else { syncUI('warn', 'Drive: hata'); note('Drive senkronu başarısız: ' + (err?.message || err)); }
+    if (err?.auth) syncUI('warn', 'Drive: sync now');
+    else { syncUI('warn', 'Drive: error'); note('Drive sync failed: ' + (err?.message || err)); }
     if (interactive && !err?.auth) throw err;
   } finally {
     syncing = false;
@@ -934,9 +948,9 @@ $('#syncBtn').addEventListener('click', () => sync(true).catch(() => {}));
 function renderDriveSettings() {
   const on = driveOn();
   let t;
-  if (!CLIENT_ID) t = 'Henüz yapılandırılmadı: uygulamaya Google Client ID eklenmesi gerekiyor.';
-  else if (!on) t = 'Bağlanınca numuneler, adımlar, kalibrasyonlar ve fotoğraflar kendi Google Drive\'ındaki gizli bir uygulama klasörüne otomatik yedeklenir. Aynı hesapla bağlanan telefon ve bilgisayarların birbiriyle senkron olur. Uygulama Drive\'daki diğer dosyalarını göremez.';
-  else t = `Bağlı. ${lastSyncText().replace('Drive ✓', 'Son senkron:')}. Her değişiklikten birkaç saniye sonra otomatik senkronize edilir. Google oturumu yaklaşık bir saatte bir yenilenir; süresi dolunca üstteki "Drive" düğmesine dokunman yeterli.`;
+  if (!CLIENT_ID) t = 'Not configured yet: the app needs a Google Client ID.';
+  else if (!on) t = 'Once connected, samples, steps, calibrations and images are backed up automatically to a hidden app folder in your own Google Drive. Phones and computers connected with the same account stay in sync. The app cannot see your other Drive files.';
+  else t = `Connected. ${lastSyncText().replace('Drive ✓', 'Last sync:')}. Changes sync automatically a few seconds after you make them. The Google session lasts about an hour; when it expires, tap the "Drive" button at the top.`;
   $('#gDrive').textContent = t;
   $('#gConnect').hidden = on || !CLIENT_ID; $('#gSyncNow').hidden = !on; $('#gDisconnect').hidden = !on;
 }
@@ -947,7 +961,7 @@ $('#gConnect').addEventListener('click', async () => {
 });
 $('#gSyncNow').addEventListener('click', async () => { try { await sync(true); } catch (err) { $('#gDrive').textContent = err?.message || String(err); } renderDriveSettings(); });
 $('#gDisconnect').addEventListener('click', async () => {
-  if (!await ask('Drive bağlantısını kes', 'Bu cihaz artık Drive ile senkronize olmayacak. Bu cihazdaki veriler ve Drive\'daki yedek silinmez.', 'Bağlantıyı kes')) return;
+  if (!await ask('Disconnect Drive', 'This device will stop syncing with Drive. Data on this device and the backup in Drive are not deleted.', 'Disconnect')) return;
   try { if (GD.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(GD.token, () => {}); } catch {}
   GD.token = null; ls.set('pd-gTok', ''); ls.set('pd-gOn', ''); syncUI(); renderDriveSettings();
 });
@@ -961,10 +975,10 @@ async function checkVersion() {
   } catch {}
 }
 function showUpdate(v) {
-  const n = $('#note'); if (n.querySelector('button')) return; n.textContent = `Yeni sürüm hazır (${v}). `;
-  const b = document.createElement('button'); b.textContent = 'Yenile'; b.className = 'pri'; b.style.cssText = 'min-height:36px;padding:4px 14px;margin-left:6px';
+  const n = $('#note'); if (n.querySelector('button')) return; n.textContent = `New version ready (${v}). `;
+  const b = document.createElement('button'); b.textContent = 'Reload'; b.className = 'pri'; b.style.cssText = 'min-height:36px;padding:4px 14px;margin-left:6px';
   b.addEventListener('click', async () => {
-    b.disabled = true; b.textContent = 'Güncelleniyor…';
+    b.disabled = true; b.textContent = 'Updating…';
     try { await Promise.all(['./', './index.html', './app.js'].map(u => fetch(u, { cache: 'reload' }))); } catch {}
     setTimeout(() => location.reload(), 900);
   });
@@ -974,17 +988,17 @@ function showUpdate(v) {
 /* ---------- start ---------- */
 render();
 (async () => {
-  if (!('indexedDB' in window)) { note('Bu tarayıcı cihazda veri saklamayı desteklemiyor.'); return; }
+  if (!('indexedDB' in window)) { note('This browser does not support storing data on the device.'); return; }
   try {
     await store.open();
     [S, P, K] = await Promise.all([store.all('samples'), store.all('steps'), store.all('calibs')]);
-    note(''); try { await migrate14(); } catch {} render();
+    note(''); try { await migrate14(); await migrate15(); } catch {} render();
     GD.restore();
-    if (driveOn()) { if (GD.valid()) sync(false); else syncUI('warn', 'Drive: senkronize et'); }
+    if (driveOn()) { if (GD.valid()) sync(false); else syncUI('warn', 'Drive: sync now'); }
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && driveOn() && GD.valid() && Date.now() - Number(ls.get('pd-lastSync') || 0) > 60e3) sync(false); });
     const lb = ls.get('pd-lastBackup');
-    if (S.length && !driveOn() && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Son yedek ${lb} tarihinde alınmış. "Yedek al" ile yenisini almanı öneririm.` : 'Henüz yedek alınmadı. Veriler sadece bu cihazda durduğu için "Yedek al" ile bir yedek alman iyi olur.');
-  } catch (err) { note('Defter açılamadı: ' + (err?.message || err)); }
+    if (S.length && !driveOn() && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Last backup was on ${lb}. Consider taking a new one with "Backup".` : 'No backup yet. Your data lives only on this device, so take one with "Backup" or connect Google Drive in Settings.');
+  } catch (err) { note('Could not open the notebook: ' + (err?.message || err)); }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     try {
       const reg = await navigator.serviceWorker.register('sw.js');

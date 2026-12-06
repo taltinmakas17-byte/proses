@@ -1,8 +1,8 @@
 {
-  "name": "Proses Defteri",
-  "short_name": "Proses",
-  "description": "Cleanroom numune ve proses takibi. Çevrimdışı çalışır, veriler cihazda kalır.",
-  "lang": "tr",
+  "name": "Process Notebook",
+  "short_name": "Notebook",
+  "description": "Cleanroom sample and process tracking. Works offline.",
+  "lang": "en",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

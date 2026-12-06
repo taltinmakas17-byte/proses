@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Proses Defteri</title>
-<meta name="description" content="Cleanroom numune ve proses takibi. Çevrimdışı çalışır, veriler cihazda kalır.">
+<title>Process Notebook</title>
+<meta name="description" content="Cleanroom sample and process tracking. Works offline.">
 <meta name="theme-color" content="#f5c400">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Proses Defteri">
+<meta name="apple-mobile-web-app-title" content="Process Notebook">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -58,7 +58,7 @@ input[type=checkbox]{width:auto;min-height:0}
 .card .nm{display:block;font-weight:600;margin:2px 0}
 .card .meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--mut)}
 .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
-.st-Aktif{color:var(--si)}.st-Beklemede{color:var(--mid)}.st-Tamamlandı{color:var(--ok)}.st-Hurda{color:var(--mut)}
+.st-Active{color:var(--si)}.st-On-hold{color:var(--mid)}.st-Completed{color:var(--ok)}.st-Scrapped{color:var(--mut)}
 .empty{color:var(--mut);font-size:14px;padding:12px 4px}
 @media(max-width:900px){.wrap{grid-template-columns:1fr}.side{border-right:0}.wrap.open .side{display:none}.wrap:not(.open) .main{display:none}}
 
@@ -177,34 +177,34 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 </head>
 <body>
 <header class="top">
-  <h1>Proses Defteri<small>Numune takibi · çevrimdışı</small></h1>
-  <div class="srch"><input id="q" type="search" placeholder="Ara: RIE, 30 sccm, SOI, uç ID…" aria-label="Defterde ara"></div>
+  <h1>Process Notebook<small>Sample tracking · works offline</small></h1>
+  <div class="srch"><input id="q" type="search" placeholder="Search: RIE, 30 sccm, SOI, tip ID…" aria-label="Search the notebook"></div>
   <div class="tools">
-    <button id="newSample" class="pri">+ Yeni<span class="lg"> numune</span></button>
-    <button id="importBtn">İçe aktar</button>
-    <button id="exportBtn">Yedek<span class="lg"> al</span></button>
-    <button id="settingsBtn" aria-label="Ayarlar">Ayarlar</button>
-    <button id="installBtn" hidden>Uygulamayı kur</button>
-    <button id="syncBtn" hidden title="Google Drive senkronu"></button>
+    <button id="newSample" class="pri">+ New<span class="lg"> sample</span></button>
+    <button id="importBtn">Import</button>
+    <button id="exportBtn">Backup</button>
+    <button id="settingsBtn" aria-label="Settings">Settings</button>
+    <button id="installBtn" hidden>Install app</button>
+    <button id="syncBtn" hidden title="Google Drive sync"></button>
   </div>
 </header>
-<nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a><a href="#kalibrasyon" id="tabK">SPL kalibrasyon</a><a href="#logbook" id="tabL">SPL log book</a></nav>
-<div class="note" id="note">Defter açılıyor…</div>
+<nav class="tabs"><a href="#samples" id="tabS">Samples</a><a href="#compare" id="tabC">Compare</a><a href="#calibration" id="tabK">SPL calibration</a><a href="#logbook" id="tabL">SPL log book</a></nav>
+<div class="note" id="note">Opening notebook…</div>
 
 <div class="wrap" id="viewS">
   <aside class="side">
     <div class="filters">
-      <select id="fProj" aria-label="Proje"><option value="">Tüm projeler</option></select>
-      <select id="fStat" aria-label="Durum"><option value="">Tüm durumlar</option></select>
+      <select id="fProj" aria-label="Project"><option value="">All projects</option></select>
+      <select id="fStat" aria-label="Status"><option value="">All statuses</option></select>
     </div>
-    <div class="list" id="list" role="listbox" aria-label="Numuneler"></div>
+    <div class="list" id="list" role="listbox" aria-label="Samples"></div>
   </aside>
   <section class="main" id="detail"></section>
 </div>
 
 <section class="cmp" id="viewC" hidden>
   <div class="cmpbar">
-    <label>Adım türü<select id="cmpType"></select></label>
+    <label>Step type<select id="cmpType"></select></label>
     <div class="sum" id="cmpSum"></div>
   </div>
   <div class="scroll" id="cmpTbl"></div>
@@ -212,151 +212,151 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 
 <section class="cmp" id="viewK" hidden>
   <div class="cmpbar kbar">
-    <label>Numune<select id="kS"><option value="">Tüm numuneler</option></select></label>
-    <label>Uç<select id="kT"><option value="">Tüm uçlar</option></select></label>
-    <button class="pri" id="kAdd">+ Kalibrasyon ekle</button>
-    <button id="kCsv">CSV indir</button>
+    <label>Sample<select id="kS"><option value="">All samples</option></select></label>
+    <label>Tip<select id="kT"><option value="">All tips</option></select></label>
+    <button class="pri" id="kAdd">+ Add calibration</button>
+    <button id="kCsv">Download CSV</button>
     <div class="sum" id="kSum"></div>
   </div>
-  <div class="kfig" id="kFigWrap"><h2>Doz ve hat genişliği</h2><div class="fig" id="kFig"><svg id="kSvg" role="img" aria-label="Doz ve hat genişliği grafiği"></svg></div>
-    <div class="legend"><span><i style="background:var(--ok)"></i>İyi</span><span><i style="background:var(--mid)"></i>Orta</span><span><i style="background:var(--bad)"></i>Kötü</span><span><i style="background:var(--si)"></i>Sonuç girilmemiş</span><span>Yatay: doz (nC/cm) · Dikey: hat genişliği (nm)</span></div></div>
+  <div class="kfig" id="kFigWrap"><h2>Dose vs line width</h2><div class="fig" id="kFig"><svg id="kSvg" role="img" aria-label="Dose vs line width chart"></svg></div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Good</span><span><i style="background:var(--mid)"></i>Fair</span><span><i style="background:var(--bad)"></i>Poor</span><span><i style="background:var(--si)"></i>No result</span><span>● single run · ■ matrix cell</span><span>x: dose (nC/cm) · y: line width (nm)</span></div></div>
   <p class="hint" id="kFigNote"></p>
   <div class="scroll" id="kTbl"></div>
 </section>
 
 <section class="lb" id="viewL" hidden>
   <div class="cmpbar lbbar">
-    <label style="width:min(200px,100%)">Tür<select id="lType"><option value="">Hepsi</option><option value="cal">Kalibrasyon</option><option value="step">Proses adımı (FE-SPL)</option></select></label>
-    <label style="width:min(200px,100%)">Uç<select id="lTip"><option value="">Tüm uçlar</option></select></label>
-    <label style="width:min(240px,100%)">Numune<select id="lS"><option value="">Tüm numuneler</option></select></label>
-    <button id="lPrint" style="align-self:end">Yazdır / PDF</button>
+    <label style="width:min(200px,100%)">Type<select id="lType"><option value="">All</option><option value="cal">Calibration</option><option value="step">Process step (FE-SPL)</option></select></label>
+    <label style="width:min(200px,100%)">Tip<select id="lTip"><option value="">All tips</option></select></label>
+    <label style="width:min(240px,100%)">Sample<select id="lS"><option value="">All samples</option></select></label>
+    <button id="lPrint" style="align-self:end">Print / PDF</button>
     <div class="sum" id="lSum"></div>
   </div>
   <div class="book" id="book"></div>
 </section>
 
 <dialog id="dlgS"><form method="dialog" id="fS">
-  <h2 class="dh" id="dlgSTitle">Yeni numune</h2>
+  <h2 class="dh" id="dlgSTitle">New sample</h2>
   <div class="db">
-    <label>Numune kodu<input name="code" required class="mono"></label>
-    <label>Durum<select name="status"></select></label>
-    <label class="full">Ad / kısa tanım<input name="name" required placeholder="ör. SiNS JLFET, W=200 nm dizisi"></label>
-    <label>Alttaş<input name="substrate" placeholder="ör. SOI 70 nm / BOX 145 nm"></label>
-    <label>Proje<input name="project" list="projList" placeholder="ör. JLFET"></label>
-    <label>Başlangıç tarihi<input name="created" type="date"></label>
-    <label>Sorumlu<input name="owner" placeholder="ör. Taner"></label>
-    <label class="full">Etiketler<input name="tags" placeholder="virgülle ayır"></label>
-    <label class="full">Notlar<textarea name="notes" rows="3"></textarea></label>
+    <label>Sample code<input name="code" required class="mono"></label>
+    <label>Status<select name="status"></select></label>
+    <label class="full">Name / short description<input name="name" required placeholder="e.g. SiNS JLFET, W=200 nm array"></label>
+    <label>Substrate<input name="substrate" placeholder="e.g. SOI 70 nm / BOX 145 nm"></label>
+    <label>Project<input name="project" list="projList" placeholder="e.g. JLFET"></label>
+    <label>Start date<input name="created" type="date"></label>
+    <label>Owner<input name="owner" placeholder="e.g. Taner"></label>
+    <label class="full">Tags<input name="tags" placeholder="comma separated"></label>
+    <label class="full">Notes<textarea name="notes" rows="3"></textarea></label>
     <div class="err" id="errS"></div>
   </div>
-  <div class="df"><button value="cancel" formnovalidate>Vazgeç</button><button class="pri" value="ok">Kaydet</button></div>
+  <div class="df"><button value="cancel" formnovalidate>Cancel</button><button class="pri" value="ok">Save</button></div>
 </form></dialog>
 <datalist id="projList"></datalist>
 <datalist id="eqList"></datalist>
 
 <dialog id="dlgP"><form method="dialog" id="fP">
-  <h2 class="dh" id="dlgPTitle">Adım ekle</h2>
+  <h2 class="dh" id="dlgPTitle">Add step</h2>
   <div class="db">
-    <label>Adım türü<select name="type"></select></label>
-    <label>Tarih<input name="date" type="date"></label>
-    <label>Ekipman<input name="equipment" list="eqList" placeholder="ör. Oxford RIE, DWL 66+"></label>
-    <label>Operatör<input name="operator"></label>
-    <label>Sonuç<select name="result"><option value="">—</option><option value="iyi">İyi</option><option value="orta">Orta</option><option value="kotu">Kötü</option></select></label>
-    <div class="full"><div class="hint" style="margin-bottom:6px">Parametreler (ad · değer · birim)</div><div class="prows" id="prows"></div><button type="button" id="addParam" class="ghost" style="margin-top:6px">+ Parametre ekle</button></div>
-    <label class="full">Notlar / gözlem<textarea name="notes" rows="3" placeholder="ör. kenarlarda resist kalıntısı, SEM'de hat genişliği 180 nm"></textarea></label>
-    <div class="full"><div class="hint" style="margin-bottom:6px">Fotoğraf ve dosyalar (SEM, AFM, optik, PDF)</div><div class="ph" id="dlgPh"></div><input type="file" id="phIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="phMsg" class="hint"></div></div>
+    <label>Step type<select name="type"></select></label>
+    <label>Date<input name="date" type="date"></label>
+    <label>Equipment<input name="equipment" list="eqList" placeholder="e.g. Oxford RIE, DWL 66+"></label>
+    <label>Operator<input name="operator"></label>
+    <label>Result<select name="result"><option value="">—</option><option value="iyi">Good</option><option value="orta">Fair</option><option value="kotu">Poor</option></select></label>
+    <div class="full"><div class="hint" style="margin-bottom:6px">Parameters (name · value · unit)</div><div class="prows" id="prows"></div><button type="button" id="addParam" class="ghost" style="margin-top:6px">+ Add parameter</button></div>
+    <label class="full">Notes / observations<textarea name="notes" rows="3" placeholder="e.g. resist residue at edges, 180 nm line width on SEM"></textarea></label>
+    <div class="full"><div class="hint" style="margin-bottom:6px">Images and files (SEM, AFM, optical, PDF)</div><div class="ph" id="dlgPh"></div><input type="file" id="phIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="phMsg" class="hint"></div></div>
     <div class="err" id="errP"></div>
   </div>
-  <div class="df"><button value="cancel" formnovalidate>Vazgeç</button><button class="pri" value="ok">Kaydet</button></div>
+  <div class="df"><button value="cancel" formnovalidate>Cancel</button><button class="pri" value="ok">Save</button></div>
 </form></dialog>
 
 <dialog id="dlgK"><form method="dialog" id="fK">
-  <h2 class="dh" id="dlgKTitle">Kalibrasyon ekle</h2>
+  <h2 class="dh" id="dlgKTitle">Add calibration</h2>
   <div class="db">
-    <div class="grp">Genel</div>
-    <label>Tarih<input name="date" type="date"></label>
-    <label>Numune<select name="sampleId"></select></label>
-    <label>Uç ID<input name="tipId" list="tipList" class="mono" placeholder="ör. T-07"></label>
-    <label>Operatör<input name="operator"></label>
-    <div class="grp">Ortam şartları</div>
-    <label>Sıcaklık (°C)<input name="temp" inputmode="decimal" class="mono"></label>
-    <label>Bağıl nem (%)<input name="rh" inputmode="decimal" class="mono"></label>
-    <label>Ortam<input name="atmosphere" list="atmList" placeholder="ör. hava, N₂, vakum"></label>
-    <label>Basınç<input name="pressure" class="mono" placeholder="ör. 1 atm, 5e-6 mbar"></label>
-    <div class="grp">Kayıt türü</div>
-    <div class="full seg"><label class="chk"><input type="radio" name="mode" value="single" checked> Tek nokta</label><label class="chk"><input type="radio" name="mode" value="matrix"> Matris (doz testi: 3×3, 4×4…)</label></div>
-    <label class="full">Desen / test yapısı<input name="pattern" placeholder="ör. 10 hat, 500 nm pitch"></label>
-    <div class="grp sg">Yazım parametreleri</div>
-    <label class="sg">Bias gerilimi (V)<input name="bias" inputmode="decimal" class="mono"></label>
-    <label class="sg">Akım setpoint (pA)<input name="current" inputmode="text" class="mono" placeholder="ör. -20"><span class="hint">Negatif kaydedilir (20 yazarsan −20 olur).</span></label>
-    <label class="sg">Yazım hızı (µm/s)<input name="speed" inputmode="decimal" class="mono"></label>
-    <label class="sg">Doz (nC/cm)<input name="dose" inputmode="decimal" class="mono"><span class="hint" id="kDoseHint"></span></label>
-    <div class="grp sg">Sonuç</div>
-    <label class="sg">Hat genişliği (nm)<input name="linewidth" inputmode="decimal" class="mono"></label>
-    <label class="sg">Sonuç<select name="result"><option value="">—</option><option value="iyi">İyi</option><option value="orta">Orta</option><option value="kotu">Kötü</option></select></label>
-    <div class="grp mx">Matris</div>
-    <label class="mx">Satır sayısı<select name="mxRows"></select></label>
-    <label class="mx">Sütun sayısı<select name="mxCols"></select></label>
-    <label class="mx">Satırlarda değişen<select name="mxRowP"><option value="bias">Bias gerilimi</option><option value="current">Akım setpoint</option><option value="speed">Yazım hızı</option></select></label>
-    <label class="mx">Sütunlarda değişen<select name="mxColP"><option value="bias">Bias gerilimi</option><option value="current">Akım setpoint</option><option value="speed" selected>Yazım hızı</option></select></label>
-    <div class="full mx"><table class="gen"><thead><tr><th></th><th>Başlangıç</th><th>Adım</th></tr></thead><tbody id="genBody"></tbody></table>
-      <button type="button" id="mxFill" style="margin-top:6px">Matrisi bu değerlerle doldur</button> <span class="hint">Doldurduktan sonra her hücre ayrıca düzenlenebilir.</span></div>
-    <div class="full mx"><div class="mxtabs"><button type="button" data-mxv="p" aria-pressed="true">Parametreler</button><button type="button" data-mxv="r" aria-pressed="false">Sonuçlar</button></div>
+    <div class="grp">General</div>
+    <label>Date<input name="date" type="date"></label>
+    <label>Sample<select name="sampleId"></select></label>
+    <label>Tip ID<input name="tipId" list="tipList" class="mono" placeholder="e.g. T-07"></label>
+    <label>Operator<input name="operator"></label>
+    <div class="grp">Ambient conditions</div>
+    <label>Temperature (°C)<input name="temp" inputmode="decimal" class="mono"></label>
+    <label>Relative humidity (%)<input name="rh" inputmode="decimal" class="mono"></label>
+    <label>Ambient<input name="atmosphere" list="atmList" placeholder="e.g. air, N₂, vacuum"></label>
+    <label>Pressure<input name="pressure" class="mono" placeholder="e.g. 1 atm, 5e-6 mbar"></label>
+    <div class="grp">Record type</div>
+    <div class="full seg"><label class="chk"><input type="radio" name="mode" value="single" checked> Single run</label><label class="chk"><input type="radio" name="mode" value="matrix"> Matrix (dose test: 3×3, 4×4…)</label></div>
+    <label class="full">Pattern / test structure<input name="pattern" placeholder="e.g. 10 lines, 500 nm pitch"></label>
+    <div class="grp sg">Writing parameters</div>
+    <label class="sg">Bias voltage (V)<input name="bias" inputmode="decimal" class="mono"></label>
+    <label class="sg">Current setpoint (pA)<input name="current" inputmode="text" class="mono" placeholder="e.g. -20"><span class="hint">Saved as negative (20 becomes −20).</span></label>
+    <label class="sg">Writing speed (µm/s)<input name="speed" inputmode="decimal" class="mono"></label>
+    <label class="sg">Dose (nC/cm)<input name="dose" inputmode="decimal" class="mono"><span class="hint" id="kDoseHint"></span></label>
+    <div class="grp sg">Result</div>
+    <label class="sg">Line width (nm)<input name="linewidth" inputmode="decimal" class="mono"></label>
+    <label class="sg">Result<select name="result"><option value="">—</option><option value="iyi">Good</option><option value="orta">Fair</option><option value="kotu">Poor</option></select></label>
+    <div class="grp mx">Matrix</div>
+    <label class="mx">Rows<select name="mxRows"></select></label>
+    <label class="mx">Columns<select name="mxCols"></select></label>
+    <label class="mx">Varies along rows<select name="mxRowP"><option value="bias">Bias voltage</option><option value="current">Current setpoint</option><option value="speed">Writing speed</option></select></label>
+    <label class="mx">Varies along columns<select name="mxColP"><option value="bias">Bias voltage</option><option value="current">Current setpoint</option><option value="speed" selected>Writing speed</option></select></label>
+    <div class="full mx"><table class="gen"><thead><tr><th></th><th>Start</th><th>Step</th></tr></thead><tbody id="genBody"></tbody></table>
+      <button type="button" id="mxFill" style="margin-top:6px">Fill matrix with these values</button> <span class="hint">Each cell can still be edited afterwards.</span></div>
+    <div class="full mx"><div class="mxtabs"><button type="button" data-mxv="p" aria-pressed="true">Parameters</button><button type="button" data-mxv="r" aria-pressed="false">Results</button></div>
       <div class="scroll"><table class="mxg" id="mxGrid"></table></div>
-      <p class="hint" style="margin-top:6px">Her hücrede doz, akım ve hızdan hesaplanır: doz [nC/cm] = 10 × |I| [pA] / v [µm/s].</p></div>
-    <label class="full">Notlar<textarea name="notes" rows="3" placeholder="ör. uç değişiminden sonra ilk deneme, hat sonlarında genişleme"></textarea></label>
-    <div class="full"><div class="hint" style="margin-bottom:6px">Fotoğraf ve dosyalar (SEM, AFM)</div><div class="ph" id="kPh"></div><input type="file" id="kPhIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="kPhMsg" class="hint"></div></div>
+      <p class="hint" style="margin-top:6px">Each cell's dose is calculated from current and speed: dose [nC/cm] = 10 × |I| [pA] / v [µm/s].</p></div>
+    <label class="full">Notes<textarea name="notes" rows="3" placeholder="e.g. first run after tip change, widening at line ends"></textarea></label>
+    <div class="full"><div class="hint" style="margin-bottom:6px">Images and files (SEM, AFM)</div><div class="ph" id="kPh"></div><input type="file" id="kPhIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="kPhMsg" class="hint"></div></div>
     <div class="err" id="errK"></div>
   </div>
-  <div class="df"><button type="button" class="l" id="kDel" hidden style="color:var(--bad)">Sil</button><button value="cancel" formnovalidate>Vazgeç</button><button class="pri" value="ok">Kaydet</button></div>
+  <div class="df"><button type="button" class="l" id="kDel" hidden style="color:var(--bad)">Delete</button><button value="cancel" formnovalidate>Cancel</button><button class="pri" value="ok">Save</button></div>
 </form></dialog>
 <datalist id="tipList"></datalist>
-<datalist id="atmList"><option value="Hava"><option value="N₂"><option value="Vakum"><option value="Kuru hava"></datalist>
+<datalist id="atmList"><option value="Air"><option value="N₂"><option value="Vacuum"><option value="Dry air"></datalist>
 
 <dialog id="dlgC"><form method="dialog">
-  <h2 class="dh" id="cTitle">Emin misin?</h2>
+  <h2 class="dh" id="cTitle">Are you sure?</h2>
   <div class="db"><p class="full" id="cText"></p></div>
-  <div class="df"><button value="cancel">Vazgeç</button><button class="pri" value="ok" id="cOk" style="background:var(--bad);border-color:var(--bad)">Sil</button></div>
+  <div class="df"><button value="cancel">Cancel</button><button class="pri" value="ok" id="cOk" style="background:var(--bad);border-color:var(--bad)">Delete</button></div>
 </form></dialog>
 
 <dialog id="dlgX"><form method="dialog">
-  <h2 class="dh">Yedek al</h2>
+  <h2 class="dh">Backup</h2>
   <div class="db">
-    <p class="full">Veriler yalnızca bu cihazda duruyor. Düzenli yedek al: tarayıcı verisi silinirse ya da cihaz değişirse yedek dosyasıyla geri yüklenebilir.</p>
-    <label class="chk full"><input type="checkbox" id="xPh" checked> Fotoğrafları ve dosyaları dahil et</label>
+    <p class="full">Download your data as a file. If browser data is cleared or you change devices, you can restore it with Import. Connecting Google Drive in Settings backs up automatically.</p>
+    <label class="chk full"><input type="checkbox" id="xPh" checked> Include images and files</label>
     <p class="full hint" id="xInfo"></p>
     <div class="err" id="errX"></div>
   </div>
-  <div class="df"><button value="cancel" class="l">Kapat</button><button type="button" id="xCsv">Adımlar · CSV</button><button type="button" id="xJson" class="pri">Tam yedek · JSON</button></div>
+  <div class="df"><button value="cancel" class="l">Close</button><button type="button" id="xCsv">Steps · CSV</button><button type="button" id="xJson" class="pri">Full backup · JSON</button></div>
 </form></dialog>
 
 <dialog id="dlgI"><form method="dialog" id="fI">
-  <h2 class="dh">İçe aktar</h2>
+  <h2 class="dh">Import</h2>
   <div class="db">
-    <p class="full">Bir yedek dosyasını ya da ekip arkadaşının paylaştığı numune dosyasını (.json) seç. Mevcut kayıtlar silinmez: yeni numuneler eklenir, aynı numunenin daha yeni sürümü gelirse güncellenir.</p>
+    <p class="full">Choose a backup file or a sample file (.json) a teammate shared. Nothing is deleted: new samples are added, and a newer version of an existing sample replaces the old one.</p>
     <input class="full" type="file" id="iFile" accept=".json,application/json">
     <p class="full" id="iSum"></p>
     <div class="err" id="errI"></div>
   </div>
-  <div class="df"><button value="cancel">Vazgeç</button><button class="pri" value="ok" id="iOk" disabled>İçe aktar</button></div>
+  <div class="df"><button value="cancel">Cancel</button><button class="pri" value="ok" id="iOk" disabled>Import</button></div>
 </form></dialog>
 
 <dialog id="dlgG"><form method="dialog" id="fG">
-  <h2 class="dh">Ayarlar</h2>
+  <h2 class="dh">Settings</h2>
   <div class="db">
-    <label class="full">Adın (yeni numune ve adımlarda varsayılan sorumlu/operatör)<input name="me" placeholder="ör. Taner"></label>
-    <div class="full"><b>Google Drive yedeği ve senkron</b>
+    <label class="full">Your name (default owner/operator for new samples and steps)<input name="me" placeholder="e.g. Taner"></label>
+    <div class="full"><b>Google Drive backup and sync</b>
       <p class="hint" id="gDrive"></p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="pri" id="gConnect">Google Drive'a bağlan</button><button type="button" id="gSyncNow" hidden>Şimdi senkronize et</button><button type="button" id="gDisconnect" hidden>Bağlantıyı kes</button></div></div>
-    <div class="full"><b>Depolama</b><p class="hint" id="gStore"></p><button type="button" id="gPersist" style="margin-top:6px">Verileri kalıcı olarak sakla</button></div>
-    <div class="full"><b>Uygulamayı kur</b>
-      <p class="hint">Android / Chrome / Edge: tarayıcı menüsünden "Uygulamayı yükle" ya da "Ana ekrana ekle".<br>iPhone / iPad: Safari'de Paylaş düğmesi → "Ana Ekrana Ekle".<br>Mac (Safari): Dosya → "Dock'a Ekle".</p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="pri" id="gConnect">Connect Google Drive</button><button type="button" id="gSyncNow" hidden>Sync now</button><button type="button" id="gDisconnect" hidden>Disconnect</button></div></div>
+    <div class="full"><b>Storage</b><p class="hint" id="gStore"></p><button type="button" id="gPersist" style="margin-top:6px">Keep data persistently</button></div>
+    <div class="full"><b>Install the app</b>
+      <p class="hint">Android / Chrome / Edge: browser menu → "Install app" or "Add to Home screen".<br>iPhone / iPad: in Safari, Share → "Add to Home Screen".<br>Mac (Safari): File → "Add to Dock".</p></div>
     <p class="full hint" id="gVer"></p>
   </div>
-  <div class="df"><button value="cancel">Kapat</button><button class="pri" value="ok">Kaydet</button></div>
+  <div class="df"><button value="cancel">Close</button><button class="pri" value="ok">Save</button></div>
 </form></dialog>
 
-<dialog id="dlgL" style="width:min(1100px,96vw)"><form method="dialog"><div style="padding:12px"><img id="lbImg" alt=""></div><div class="df"><span id="lbName" class="l hint" style="align-self:center"></span><button value="x">Kapat</button></div></form></dialog>
+<dialog id="dlgL" style="width:min(1100px,96vw)"><form method="dialog"><div style="padding:12px"><img id="lbImg" alt=""></div><div class="df"><span id="lbName" class="l hint" style="align-self:center"></span><button value="x">Close</button></div></form></dialog>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
