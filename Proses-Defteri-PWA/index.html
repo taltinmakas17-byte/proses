@@ -110,6 +110,18 @@ th[aria-sort]::after{content:" ↓"}th[aria-sort=ascending]::after{content:" ↑
 td.n{text-align:right;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
 tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel)}
 td.nt{max-width:280px;color:var(--mut)}
+.kbar label{width:min(240px,100%)}
+#kTbl td{white-space:nowrap}#kTbl td.nt{white-space:normal;min-width:180px}
+.kbar button{align-self:end}
+.kfig{margin:0 0 18px;max-width:1100px}
+.kfig h2{font-size:18px;margin:0 0 8px}
+.fig{position:relative;height:300px;border:1px solid var(--line);border-radius:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.grp{grid-column:1/-1;font-weight:600;font-size:15px;margin-top:6px;padding-top:10px;border-top:1px solid var(--line)}
+.grp:first-child{border-top:0;margin-top:0;padding-top:0}
+.linkb{min-height:0;padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;font-size:14px}
 
 dialog{border:1px solid var(--line);border-radius:14px;padding:0;width:min(720px,94vw);background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:rgb(0 0 0/.45)}
@@ -144,7 +156,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <button id="installBtn" hidden>Uygulamayı kur</button>
   </div>
 </header>
-<nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a></nav>
+<nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a><a href="#kalibrasyon" id="tabK">Kalibrasyon</a></nav>
 <div class="note" id="note">Defter açılıyor…</div>
 
 <div class="wrap" id="viewS">
@@ -164,6 +176,20 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <div class="sum" id="cmpSum"></div>
   </div>
   <div class="scroll" id="cmpTbl"></div>
+</section>
+
+<section class="cmp" id="viewK" hidden>
+  <div class="cmpbar kbar">
+    <label>Numune<select id="kS"><option value="">Tüm numuneler</option></select></label>
+    <label>Uç<select id="kT"><option value="">Tüm uçlar</option></select></label>
+    <button class="pri" id="kAdd">+ Kalibrasyon ekle</button>
+    <button id="kCsv">CSV indir</button>
+    <div class="sum" id="kSum"></div>
+  </div>
+  <div class="kfig" id="kFigWrap"><h2>Doz ve hat genişliği</h2><div class="fig" id="kFig"><svg id="kSvg" role="img" aria-label="Doz ve hat genişliği grafiği"></svg></div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>İyi</span><span><i style="background:var(--mid)"></i>Orta</span><span><i style="background:var(--bad)"></i>Kötü</span><span><i style="background:var(--si)"></i>Sonuç girilmemiş</span><span>Yatay: doz (nC/cm) · Dikey: hat genişliği (nm)</span></div></div>
+  <p class="hint" id="kFigNote"></p>
+  <div class="scroll" id="kTbl"></div>
 </section>
 
 <dialog id="dlgS"><form method="dialog" id="fS">
@@ -200,6 +226,37 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   </div>
   <div class="df"><button value="cancel" formnovalidate>Vazgeç</button><button class="pri" value="ok">Kaydet</button></div>
 </form></dialog>
+
+<dialog id="dlgK"><form method="dialog" id="fK">
+  <h2 class="dh" id="dlgKTitle">Kalibrasyon ekle</h2>
+  <div class="db">
+    <div class="grp">Genel</div>
+    <label>Tarih<input name="date" type="date"></label>
+    <label>Numune<select name="sampleId"></select></label>
+    <label>Uç ID<input name="tipId" list="tipList" class="mono" placeholder="ör. T-07"></label>
+    <label>Operatör<input name="operator"></label>
+    <div class="grp">Ortam şartları</div>
+    <label>Sıcaklık (°C)<input name="temp" inputmode="decimal" class="mono"></label>
+    <label>Bağıl nem (%)<input name="rh" inputmode="decimal" class="mono"></label>
+    <label>Ortam<input name="atmosphere" list="atmList" placeholder="ör. hava, N₂, vakum"></label>
+    <label>Basınç<input name="pressure" class="mono" placeholder="ör. 1 atm, 5e-6 mbar"></label>
+    <div class="grp">Yazım parametreleri</div>
+    <label>Bias gerilimi (V)<input name="bias" inputmode="decimal" class="mono"></label>
+    <label>Akım setpoint (pA)<input name="current" inputmode="decimal" class="mono"></label>
+    <label>Yazım hızı (µm/s)<input name="speed" inputmode="decimal" class="mono"></label>
+    <label>Doz (nC/cm)<input name="dose" inputmode="decimal" class="mono"><span class="hint" id="kDoseHint"></span></label>
+    <label class="full">Desen / test yapısı<input name="pattern" placeholder="ör. 10 hat, 500 nm pitch"></label>
+    <div class="grp">Sonuç</div>
+    <label>Hat genişliği (nm)<input name="linewidth" inputmode="decimal" class="mono"></label>
+    <label>Sonuç<select name="result"><option value="">—</option><option value="iyi">İyi</option><option value="orta">Orta</option><option value="kotu">Kötü</option></select></label>
+    <label class="full">Notlar<textarea name="notes" rows="3" placeholder="ör. uç değişiminden sonra ilk deneme, hat sonlarında genişleme"></textarea></label>
+    <div class="full"><div class="hint" style="margin-bottom:6px">Fotoğraf ve dosyalar (SEM, AFM)</div><div class="ph" id="kPh"></div><input type="file" id="kPhIn" accept="image/*,application/pdf" multiple style="margin-top:8px"><div id="kPhMsg" class="hint"></div></div>
+    <div class="err" id="errK"></div>
+  </div>
+  <div class="df"><button type="button" class="l" id="kDel" hidden style="color:var(--bad)">Sil</button><button value="cancel" formnovalidate>Vazgeç</button><button class="pri" value="ok">Kaydet</button></div>
+</form></dialog>
+<datalist id="tipList"></datalist>
+<datalist id="atmList"><option value="Hava"><option value="N₂"><option value="Vakum"><option value="Kuru hava"></datalist>
 
 <dialog id="dlgC"><form method="dialog">
   <h2 class="dh" id="cTitle">Emin misin?</h2>

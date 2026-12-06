@@ -1,6 +1,6 @@
 /* Proses Defteri service worker: uygulama dosyalarını önbelleğe alır, internetsiz de açılır.
    Yeni sürümde: app.js içindeki VERSION ile version.json'u aynı numaraya getir, CACHE adını artır. */
-const CACHE = 'pd-v2';
+const CACHE = 'pd-v3';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

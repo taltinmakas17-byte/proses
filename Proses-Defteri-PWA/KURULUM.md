@@ -36,6 +36,10 @@ Adresi ekip arkadaşlarına gönder. Her biri kendi cihazında şöyle kurar:
 - Karşı taraf **İçe aktar** ile dosyayı seçer. Numune, adımları ve fotoğraflarıyla birlikte onun defterine eklenir.
 - Aynı numune tekrar gönderilirse daha yeni olan sürüm eskisinin yerine geçer. Hiçbir kayıt kendiliğinden silinmez.
 
+## SPL kalibrasyon sekmesi
+
+**Kalibrasyon** sekmesinde her FE-SPL kalibrasyon denemesi ayrı kayıt olarak tutulur: ortam şartları (sıcaklık, nem, ortam, basınç), uç ID, bias, akım setpoint, yazım hızı, doz, ölçülen hat genişliği, sonuç ve SEM/AFM görüntüleri. Doz, akım ve hızdan otomatik hesaplanır: doz [nC/cm] = 10 × I [pA] / v [µm/s]. İstenirse elle değiştirilebilir. Kayıt bir numuneye bağlanabilir. Doz–hat genişliği grafiği numune ve uca göre filtrelenebilir. Tablo CSV olarak indirilebilir.
+
 ## 4. Yedek
 
 Veriler sadece cihazda durduğu için, tarayıcı verisi silinirse ya da cihaz kaybolursa veriler de gider.

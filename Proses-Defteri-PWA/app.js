@@ -1,7 +1,7 @@
 /* Proses Defteri · çevrimdışı PWA. Veriler IndexedDB'de, yalnızca bu cihazda. */
 'use strict';
 {
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const low = s => String(s ?? '').toLocaleLowerCase('tr');
@@ -32,16 +32,19 @@ const store = {
   db: null,
   open() {
     return new Promise((res, rej) => {
-      const r = indexedDB.open('proses-defteri', 1);
-      r.onupgradeneeded = () => {
+      const r = indexedDB.open('proses-defteri', 2);
+      r.onupgradeneeded = e => {
         const d = r.result;
-        d.createObjectStore('samples', { keyPath: 'id' });
-        d.createObjectStore('steps', { keyPath: 'id' }).createIndex('sampleId', 'sampleId');
-        d.createObjectStore('files', { keyPath: 'id' });
+        if (e.oldVersion < 1) {
+          d.createObjectStore('samples', { keyPath: 'id' });
+          d.createObjectStore('steps', { keyPath: 'id' }).createIndex('sampleId', 'sampleId');
+          d.createObjectStore('files', { keyPath: 'id' });
+        }
+        if (e.oldVersion < 2) d.createObjectStore('calibs', { keyPath: 'id' });
       };
-      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onsuccess = () => { this.db = r.result; this.db.onversionchange = () => { this.db.close(); note('Uygulama başka bir pencerede güncellendi. Bu sayfayı yenile.'); }; res(); };
       r.onerror = () => rej(r.error);
-      r.onblocked = () => rej(new Error('Uygulama başka bir sekmede açık; o sekmeyi kapatıp yeniden dene.'));
+      r.onblocked = () => note('Uygulama başka bir sekmede ya da pencerede açık. Güncellemenin tamamlanması için onu kapat.');
     });
   },
   run(names, mode, fn) {
@@ -59,7 +62,7 @@ const store = {
   del(n, id) { return this.run(n, 'readwrite', s => { s.delete(id); }); }
 };
 
-let S = [], P = [], sel = null, q = '', cmpType = 'RIE / kuru aşındırma', sortK = 'date', sortD = -1;
+let S = [], P = [], K = [], sel = null, kSortK = 'date', kSortD = -1, q = '', cmpType = 'RIE / kuru aşındırma', sortK = 'date', sortD = -1;
 const urls = new Map();
 const note = t => { $('#note').textContent = t || ''; };
 const me = () => ls.get('pd-me');
@@ -118,7 +121,7 @@ function renderDetail() {
   }
   const st = stepsOf(s.id);
   el.innerHTML = `<button class="back" data-act="back">← Numuneler</button><article class="trav">
-  <header class="th"><div><div class="code">${esc(s.code)}</div><h2>${esc(s.name)}</h2><div class="meta"><span class="pill st-${esc(s.status)}">${esc(s.status)}</span>${s.substrate ? `<span>Alttaş: <b>${esc(s.substrate)}</b></span>` : ''}${s.project ? `<span>Proje: <b>${esc(s.project)}</b></span>` : ''}${s.owner ? `<span>Sorumlu: <b>${esc(s.owner)}</b></span>` : ''}${s.created ? `<span>Başlangıç: <b class="mono">${esc(s.created)}</b></span>` : ''}${(s.tags || []).length ? `<span>${s.tags.map(esc).join(' · ')}</span>` : ''}</div></div>
+  <header class="th"><div><div class="code">${esc(s.code)}</div><h2>${esc(s.name)}</h2><div class="meta"><span class="pill st-${esc(s.status)}">${esc(s.status)}</span>${s.substrate ? `<span>Alttaş: <b>${esc(s.substrate)}</b></span>` : ''}${s.project ? `<span>Proje: <b>${esc(s.project)}</b></span>` : ''}${s.owner ? `<span>Sorumlu: <b>${esc(s.owner)}</b></span>` : ''}${s.created ? `<span>Başlangıç: <b class="mono">${esc(s.created)}</b></span>` : ''}${(s.tags || []).length ? `<span>${s.tags.map(esc).join(' · ')}</span>` : ''}${K.some(k => k.sampleId === s.id) ? `<span><button class="linkb" data-act="calS">${K.filter(k => k.sampleId === s.id).length} SPL kalibrasyonu</button></span>` : ''}</div></div>
   <div class="acts"><button data-act="editS">Düzenle</button><button data-act="shareS" title="Bu numuneyi dosya olarak gönder">Paylaş</button><button data-act="cloneS" title="Aynı adımlarla yeni numune oluşturur">Akışı kopyala</button><button data-act="delS">Sil</button></div>
   ${s.notes ? `<p class="nt">${esc(s.notes)}</p>` : ''}</header>
   <ol class="steps">${st.map((p, i) => `<li class="step${hit(p) ? ' hit' : ''}" data-id="${esc(p.id)}"><div class="sd">${esc(p.date || '—')}<span>adım ${i + 1}</span></div>
@@ -152,13 +155,13 @@ function renderCompare() {
   const th = ([k, l]) => `<th data-k="${esc(k)}"${sortK === k ? ` aria-sort="${sortD > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(l)}</th>`;
   $('#cmpTbl').innerHTML = `<table><thead><tr>${cols.map(th).join('')}<th>Not</th></tr></thead><tbody>${rows.map(p => `<tr data-s="${esc(p.sampleId)}"><td class="mono">${esc(smp(p.sampleId).code)}</td><td class="mono" style="white-space:nowrap">${esc(p.date)}</td><td>${esc(p.equipment)}</td><td>${esc(p.operator)}</td>${used.map(k => { const x = (p.params || []).find(x => x.k === k); return `<td class="n">${x ? esc(x.v) : ''}</td>`; }).join('')}<td>${p.result ? `<span class="res res-${esc(p.result)}">${esc(RES[p.result])}</span>` : ''}</td><td class="nt">${esc((p.notes || '').slice(0, 120))}</td></tr>`).join('')}</tbody></table>`;
 }
-const view = () => location.hash === '#karsilastir' ? 'c' : 's';
+const view = () => location.hash === '#karsilastir' ? 'c' : location.hash === '#kalibrasyon' ? 'k' : 's';
 function render() {
   const v = view();
-  $('#viewS').hidden = v !== 's'; $('#viewC').hidden = v !== 'c';
-  $('#tabS').toggleAttribute('aria-current', false); $('#tabC').toggleAttribute('aria-current', false);
-  (v === 's' ? $('#tabS') : $('#tabC')).setAttribute('aria-current', 'page');
-  if (v === 's') { renderList(); renderDetail(); } else renderCompare();
+  $('#viewS').hidden = v !== 's'; $('#viewC').hidden = v !== 'c'; $('#viewK').hidden = v !== 'k';
+  for (const t of ['#tabS', '#tabC', '#tabK']) $(t).removeAttribute('aria-current');
+  $({ s: '#tabS', c: '#tabC', k: '#tabK' }[v]).setAttribute('aria-current', 'page');
+  if (v === 's') { renderList(); renderDetail(); } else if (v === 'c') renderCompare(); else renderCalib();
 }
 addEventListener('hashchange', render);
 let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { q = low(e.target.value.trim()); render(); }, 150); });
@@ -286,12 +289,15 @@ $('#detail').addEventListener('click', async e => {
     else if (act === 'editP') openP(p);
     else if (act === 'dupP') openP(p, true);
     else if (act === 'shareS') shareSample(s);
+    else if (act === 'calS') { renderCalib(); $('#kS').value = s.id; $('#kT').value = ''; location.hash = 'kalibrasyon'; }
     else if (act === 'delP') {
       if (await ask('Adımı sil', `"${p.type}" (${p.date || 'tarihsiz'}) adımı ve ${(p.photos || []).length} dosyası bu cihazdan kalıcı olarak silinecek. Geri alınamaz.`)) { await delStep(p); await touch(sel); render(); }
     } else if (act === 'delS') {
       const st = stepsOf(s.id);
-      if (await ask('Numuneyi sil', `${s.code} ve ${st.length} adımı, tüm dosyalarıyla birlikte bu cihazdan kalıcı olarak silinecek. Geri alınamaz.`)) {
+      const nk = K.filter(k => k.sampleId === s.id).length;
+      if (await ask('Numuneyi sil', `${s.code} ve ${st.length} adımı, tüm dosyalarıyla birlikte bu cihazdan kalıcı olarak silinecek. Geri alınamaz.${nk ? ` Bu numuneye bağlı ${nk} SPL kalibrasyonu silinmez, numunesiz olarak kalır.` : ''}`)) {
         for (const x of st) await delStep(x);
+        for (const k of K.filter(k => k.sampleId === s.id)) await putCalib({ ...k, sampleId: '', sampleCode: s.code });
         await store.del('samples', s.id); S = S.filter(x => x.id !== s.id); sel = null; render();
       }
     } else if (act === 'cloneS') {
@@ -308,10 +314,11 @@ $('#newSample').addEventListener('click', () => openS());
 
 /* ---------- export / share ---------- */
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
-async function pack(samples, withFiles) {
+async function pack(samples, withFiles, allCalibs) {
   const ids = new Set(samples.map(s => s.id)), steps = P.filter(p => ids.has(p.sampleId)), files = [];
-  if (withFiles) for (const p of steps) for (const f of p.photos || []) { const r = await store.get('files', f.id); if (r) files.push({ id: r.id, name: r.name, type: r.type, data: await blobToDataURL(r.blob) }); }
-  return { app: 'proses-defteri', format: 1, exportedAt: new Date().toISOString(), exportedBy: me(), samples, steps, files };
+  const calibs = allCalibs ? K : K.filter(k => ids.has(k.sampleId));
+  if (withFiles) for (const x of [...steps, ...calibs]) for (const f of x.photos || []) { const r = await store.get('files', f.id); if (r) files.push({ id: r.id, name: r.name, type: r.type, data: await blobToDataURL(r.blob) }); }
+  return { app: 'proses-defteri', format: 2, exportedAt: new Date().toISOString(), exportedBy: me(), samples, steps, calibs, files };
 }
 function download(filename, blob) {
   const a = document.createElement('a'), u = URL.createObjectURL(blob);
@@ -339,13 +346,13 @@ $('#exportBtn').addEventListener('click', async () => {
   $('#errX').textContent = '';
   const n = P.reduce((a, p) => a + (p.photos || []).length, 0);
   let est = ''; try { const e = await navigator.storage.estimate(); est = ` · cihazda kullanılan alan ≈ ${(e.usage / 1048576).toFixed(1)} MB`; } catch {}
-  $('#xInfo').textContent = `${S.length} numune, ${P.length} adım, ${n} dosya${est}`;
+  $('#xInfo').textContent = `${S.length} numune, ${P.length} adım, ${K.length} kalibrasyon, ${n + K.reduce((a, k) => a + (k.photos || []).length, 0)} dosya${est}`;
   $('#dlgX').showModal();
 });
 $('#xJson').addEventListener('click', async () => {
   $('#errX').textContent = 'Hazırlanıyor…';
   try {
-    const data = await pack(S, $('#xPh').checked);
+    const data = await pack(S, $('#xPh').checked, true);
     await deliver(`proses-defteri-yedek-${today()}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }), 'Proses Defteri yedeği');
     ls.set('pd-lastBackup', today()); $('#errX').textContent = '';
   } catch (err) { $('#errX').textContent = 'Yedek alınamadı: ' + (err?.message || err); }
@@ -371,14 +378,17 @@ $('#iFile').addEventListener('change', async e => {
     const samples = d.samples.filter(s => obj(s) && typeof s.id === 'string' && s.id && typeof s.code === 'string');
     const sids = new Set(samples.map(s => s.id));
     const steps = d.steps.filter(p => obj(p) && typeof p.id === 'string' && p.id && sids.has(p.sampleId));
+    const calibs = (Array.isArray(d.calibs) ? d.calibs : []).filter(k => obj(k) && typeof k.id === 'string' && k.id);
     const files = (Array.isArray(d.files) ? d.files : []).filter(f => obj(f) && typeof f.id === 'string' && typeof f.data === 'string' && f.data.startsWith('data:'));
     let nNew = 0, nUpd = 0, nSame = 0;
     for (const s of samples) { const cur = S.find(x => x.id === s.id); if (!cur) nNew++; else if ((s.updatedAt || 0) > (cur.updatedAt || 0)) nUpd++; else nSame++; }
-    pending = { samples, steps, files };
+    let kNew = 0, kUpd = 0;
+    for (const k of calibs) { const cur = K.find(x => x.id === k.id); if (!cur) kNew++; else if ((k.updatedAt || 0) > (cur.updatedAt || 0)) kUpd++; }
+    pending = { samples, steps, files, calibs };
     const by = typeof d.exportedBy === 'string' && d.exportedBy ? ` (${d.exportedBy} tarafından)` : '';
-    $('#iSum').textContent = `Dosyada ${samples.length} numune, ${steps.length} adım, ${files.length} fotoğraf/dosya var${by}. Yeni: ${nNew}, güncellenecek: ${nUpd}, zaten güncel: ${nSame}.`;
-    $('#iOk').disabled = !(nNew + nUpd);
-    if (!(nNew + nUpd)) $('#iSum').textContent += ' Eklenecek bir şey yok.';
+    $('#iSum').textContent = `Dosyada ${samples.length} numune, ${steps.length} adım, ${calibs.length} kalibrasyon, ${files.length} fotoğraf/dosya var${by}. Numuneler: ${nNew} yeni, ${nUpd} güncellenecek, ${nSame} zaten güncel. Kalibrasyonlar: ${kNew} yeni, ${kUpd} güncellenecek.`;
+    $('#iOk').disabled = !(nNew + nUpd + kNew + kUpd);
+    if (!(nNew + nUpd + kNew + kUpd)) $('#iSum').textContent += ' Eklenecek bir şey yok.';
   } catch (err) { $('#errI').textContent = err instanceof SyntaxError ? 'Dosya okunamadı (geçerli bir JSON değil).' : (err?.message || String(err)); }
 });
 $('#fI').addEventListener('submit', async e => {
@@ -386,7 +396,17 @@ $('#fI').addEventListener('submit', async e => {
   $('#iOk').disabled = true; $('#errI').textContent = '';
   try {
     const fileMap = new Map(pending.files.map(f => [f.id, f]));
-    let added = 0, updated = 0, lastId = null;
+    let added = 0, updated = 0, lastId = null, kAdded = 0;
+    const importPhotos = async list => {
+      const out = [];
+      for (const f of Array.isArray(list) ? list : []) {
+        if (!obj(f) || typeof f.id !== 'string') continue;
+        const have = await store.get('files', f.id), src = fileMap.get(f.id);
+        if (!have && src) { const blob = await (await fetch(src.data)).blob(); await store.put('files', { id: f.id, name: String(src.name || f.name || 'dosya'), type: String(src.type || blob.type), blob }); }
+        if (have || src) out.push({ id: f.id, name: String(f.name || src?.name || 'dosya'), type: String(f.type || src?.type || '') });
+      }
+      return out;
+    };
     for (const s0 of pending.samples) {
       const cur = S.find(x => x.id === s0.id);
       if (cur && (s0.updatedAt || 0) <= (cur.updatedAt || 0)) continue;
@@ -405,9 +425,17 @@ $('#fI').addEventListener('submit', async e => {
       }
       await putSample(s); cur ? updated++ : added++; lastId = s.id;
     }
+    for (const k0 of pending.calibs) {
+      const cur = K.find(x => x.id === k0.id);
+      if (cur && (k0.updatedAt || 0) <= (cur.updatedAt || 0)) continue;
+      const k = cleanCalib(k0); k.photos = await importPhotos(k0.photos);
+      if (k.sampleId && !S.some(s => s.id === k.sampleId)) { k.sampleCode = k.sampleCode || (pending.samples.find(s => s.id === k.sampleId) || {}).code || ''; k.sampleId = ''; }
+      await putCalib(k); kAdded++;
+    }
     $('#dlgI').close();
-    if (lastId) sel = lastId; location.hash = 'numuneler'; render();
-    note(`İçe aktarıldı: ${added} yeni, ${updated} güncellenen numune.`);
+    if (lastId) { sel = lastId; location.hash = 'numuneler'; }
+    render();
+    note(`İçe aktarıldı: ${added} yeni, ${updated} güncellenen numune${kAdded ? `, ${kAdded} kalibrasyon` : ''}.`);
   } catch (err) { $('#errI').textContent = errMsg(err); $('#iOk').disabled = false; }
 });
 
@@ -432,6 +460,140 @@ let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 $('#installBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; $('#installBtn').hidden = true; });
 addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
+
+/* ---------- SPL kalibrasyon ---------- */
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
+const fmtN = n => Number.isFinite(n) ? String(+n.toPrecision(3)) : '';
+const autoDose = (i, v) => { const I = num(i), V = num(v); return I > 0 && V > 0 ? I / V * 10 : NaN; }; // pA / (µm/s) = pC/µm = 10 nC/cm
+const KF = ['date', 'sampleId', 'sampleCode', 'tipId', 'operator', 'temp', 'rh', 'atmosphere', 'pressure', 'bias', 'current', 'speed', 'dose', 'pattern', 'linewidth', 'result', 'notes'];
+function cleanCalib(k0) {
+  const k = { id: k0.id }; KF.forEach(f => { k[f] = String(k0[f] ?? ''); });
+  if (!RES[k.result]) k.result = '';
+  k.photos = []; k.createdAt = Number(k0.createdAt) || Date.now(); k.updatedAt = Number(k0.updatedAt) || Date.now();
+  return k;
+}
+async function putCalib(k) { await store.put('calibs', k); const i = K.findIndex(x => x.id === k.id); if (i < 0) K.push(k); else K[i] = k; persist(); }
+const sCode = k => (S.find(s => s.id === k.sampleId) || {}).code || (k.sampleCode ? k.sampleCode + ' (silinmiş)' : '—');
+const kTxt = k => low([sCode(k), ...KF.map(f => k[f]), RES[k.result]].join(' '));
+function kRows() {
+  const fs = $('#kS').value, ft = $('#kT').value;
+  return K.filter(k => (!fs || k.sampleId === fs) && (!ft || k.tipId === ft) && (!q || kTxt(k).includes(q)));
+}
+const KCOLS = [
+  ['date', 'Tarih'], ['sample', 'Numune'], ['tipId', 'Uç'], ['temp', 'T (°C)', 1], ['rh', 'Nem (%)', 1], ['atmosphere', 'Ortam'],
+  ['bias', 'Bias (V)', 1], ['current', 'Akım (pA)', 1], ['speed', 'Hız (µm/s)', 1], ['dose', 'Doz (nC/cm)', 1], ['linewidth', 'Hat (nm)', 1], ['result', 'Sonuç']
+];
+const kVal = (k, c) => c === 'sample' ? sCode(k) : c === 'result' ? ({ iyi: 3, orta: 2, kotu: 1 })[k.result] || 0 : k[c] || '';
+function renderCalib() {
+  const sv = $('#kS').value, tv = $('#kT').value;
+  $('#kS').innerHTML = '<option value="">Tüm numuneler</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
+  $('#kS').value = S.some(s => s.id === sv) ? sv : '';
+  const tips = [...new Set(K.map(k => k.tipId).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+  $('#kT').innerHTML = '<option value="">Tüm uçlar</option>' + tips.map(t => `<option>${esc(t)}</option>`).join('');
+  $('#kT').value = tips.includes(tv) ? tv : '';
+  $('#tipList').innerHTML = tips.map(t => `<option value="${esc(t)}">`).join('');
+  const rows = kRows();
+  const isN = c => (KCOLS.find(x => x[0] === c) || [])[2];
+  rows.sort((a, b) => { const A = kVal(a, kSortK), B = kVal(b, kSortK); if (isN(kSortK)) { const x = num(A), y = num(B); return ((isNaN(x) ? Infinity : x) - (isNaN(y) ? Infinity : y)) * kSortD || 0; } return String(A).localeCompare(String(B), 'tr', { numeric: true }) * kSortD; });
+  const cnt = r => rows.filter(k => k.result === r).length;
+  $('#kSum').innerHTML = `<span><b>${rows.length}</b>kayıt</span><span><b style="color:var(--ok)">${cnt('iyi')}</b>iyi</span><span><b style="color:var(--mid)">${cnt('orta')}</b>orta</span><span><b style="color:var(--bad)">${cnt('kotu')}</b>kötü</span>`;
+  if (!rows.length) $('#kTbl').innerHTML = `<p class="empty">${K.length ? 'Filtreye uyan kalibrasyon yok.' : 'Henüz SPL kalibrasyonu yok. "+ Kalibrasyon ekle" ile ilk kaydı gir: ortam şartları, akım setpoint, yazım hızı, doz ve ölçülen hat genişliği.'}</p>`;
+  else $('#kTbl').innerHTML = `<table><thead><tr>${KCOLS.map(([c, l]) => `<th data-k="${c}"${kSortK === c ? ` aria-sort="${kSortD > 0 ? 'ascending' : 'descending'}"` : ''}>${esc(l)}</th>`).join('')}<th>Not</th></tr></thead><tbody>${rows.map(k => `<tr data-k="${esc(k.id)}">${KCOLS.map(([c, , n]) => c === 'result' ? `<td>${k.result ? `<span class="res res-${esc(k.result)}">${esc(RES[k.result])}</span>` : ''}</td>` : `<td class="${n ? 'n' : c === 'date' || c === 'sample' || c === 'tipId' ? 'mono' : ''}"${c === 'date' ? ' style="white-space:nowrap"' : ''}>${esc(kVal(k, c))}</td>`).join('')}<td class="nt">${esc((k.notes || '').slice(0, 120))}${(k.photos || []).length ? ` · ${k.photos.length} dosya` : ''}</td></tr>`).join('')}</tbody></table>`;
+  drawK();
+}
+function drawK() {
+  if (view() !== 'k') return;
+  const pts = kRows().map(k => ({ x: num(k.dose), y: num(k.linewidth), k })).filter(p => !isNaN(p.x) && !isNaN(p.y));
+  $('#kFigWrap').hidden = pts.length < 2;
+  $('#kFigNote').textContent = pts.length < 2 && K.length ? 'Grafik için en az iki kayıtta doz ve hat genişliği girilmiş olmalı.' : '';
+  if (pts.length < 2) return;
+  const fig = $('#kFig'), svg = $('#kSvg'), W = fig.clientWidth, H = fig.clientHeight; if (!W || !H) return;
+  const m = { l: 52, r: 18, t: 16, b: 34 };
+  const ext = arr => { let lo = Math.min(...arr), hi = Math.max(...arr); if (lo === hi) { lo -= Math.abs(lo) * .1 || 1; hi += Math.abs(hi) * .1 || 1; } const p = (hi - lo) * .08; return [lo - p, hi + p]; };
+  const [x0, x1] = ext(pts.map(p => p.x)), [y0, y1] = ext(pts.map(p => p.y));
+  const sx = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), sy = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  const ticks = (a, b, n) => { const raw = (b - a) / n, st = Math.pow(10, Math.floor(Math.log10(raw))), s = [1, 2, 5, 10].map(f => f * st).find(f => f >= raw) || st * 10, out = []; for (let v = Math.ceil(a / s) * s; v <= b + 1e-9; v += s) out.push(+v.toPrecision(6)); return out; };
+  const col = { iyi: 'var(--ok)', orta: 'var(--mid)', kotu: 'var(--bad)' };
+  let h = '';
+  ticks(y0, y1, 5).forEach(v => { h += `<line x1="${m.l}" x2="${W - m.r}" y1="${sy(v)}" y2="${sy(v)}" style="stroke:var(--line)"/><text x="${m.l - 8}" y="${sy(v) + 4}" text-anchor="end" font-size="12" style="fill:var(--mut)">${v}</text>`; });
+  ticks(x0, x1, W < 520 ? 3 : 6).forEach(v => { h += `<text x="${sx(v)}" y="${H - m.b + 20}" text-anchor="middle" font-size="12" style="fill:var(--mut)">${v}</text>`; });
+  h += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" style="stroke:var(--mut)"/>`;
+  pts.forEach(p => { h += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="6" style="fill:${col[p.k.result] || 'var(--si)'};stroke:var(--bg);stroke-width:2"><title>${esc(`${sCode(p.k)} · ${p.k.date} · uç ${p.k.tipId || '—'} · ${p.k.current || '?'} pA, ${p.k.speed || '?'} µm/s → ${p.x} nC/cm, ${p.y} nm`)}</title></circle>`; });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = h;
+}
+const kRO = new ResizeObserver(() => drawK()); kRO.observe($('#kFig'));
+$('#kS').addEventListener('change', renderCalib); $('#kT').addEventListener('change', renderCalib);
+$('#kTbl').addEventListener('click', e => {
+  const h = e.target.closest('th[data-k]');
+  if (h) { if (kSortK === h.dataset.k) kSortD *= -1; else { kSortK = h.dataset.k; kSortD = 1; } renderCalib(); return; }
+  const r = e.target.closest('tr[data-k]'); if (r) openK(K.find(k => k.id === r.dataset.k));
+});
+let editK = null, kPhotos = [], kFresh = [], doseTouched = false;
+const drawKPh = () => { $('#kPh').innerHTML = kPhotos.map(f => thumb(f, 'edit')).join(''); hydrate($('#kPh')); };
+function doseHint() {
+  const f = $('#fK'), d = autoDose(f.current.value, f.speed.value);
+  if (!doseTouched && !isNaN(d)) f.dose.value = fmtN(d);
+  $('#kDoseHint').textContent = isNaN(d) ? 'Akım ve hız girilince I/v\'den hesaplanır.' : `I/v = ${fmtN(d)} nC/cm${doseTouched && fmtN(d) !== f.dose.value ? ' (elle değiştirildi)' : ''}`;
+}
+function openK(k) {
+  editK = k || null; kPhotos = [...(k?.photos || [])]; kFresh = [];
+  const f = $('#fK');
+  $('#dlgKTitle').textContent = k ? 'Kalibrasyonu düzenle' : 'Kalibrasyon ekle';
+  $('#errK').textContent = ''; $('#kPhMsg').textContent = ''; $('#kPhIn').value = ''; $('#kDel').hidden = !k;
+  f.sampleId.innerHTML = '<option value="">— numunesiz —</option>' + [...S].sort((a, b) => a.code.localeCompare(b.code, 'tr', { numeric: true })).map(s => `<option value="${esc(s.id)}">${esc(s.code)} · ${esc(s.name)}</option>`).join('');
+  const last = !k && K.length ? [...K].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] : null;
+  KF.forEach(n => { if (f[n] && n !== 'sampleId') f[n].value = k ? (k[n] || '') : ''; });
+  if (k) f.sampleId.value = S.some(s => s.id === k.sampleId) ? k.sampleId : '';
+  else {
+    f.date.value = today(); f.operator.value = me();
+    f.sampleId.value = $('#kS').value || (S.some(s => s.id === sel) ? sel : '');
+    if (last) ['tipId', 'atmosphere', 'pressure', 'temp', 'rh', 'bias', 'current', 'speed', 'pattern'].forEach(n => { f[n].value = last[n] || ''; });
+  }
+  doseTouched = !!k && fmtN(autoDose(k.current, k.speed)) !== (k.dose || '') && !!k.dose;
+  doseHint(); drawKPh(); $('#dlgK').showModal();
+}
+$('#kAdd').addEventListener('click', () => openK());
+['current', 'speed'].forEach(n => $('#fK')[n].addEventListener('input', doseHint));
+$('#fK').dose.addEventListener('input', () => { doseTouched = $('#fK').dose.value.trim() !== ''; doseHint(); });
+$('#kPh').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { kPhotos = kPhotos.filter(f => f.id !== b.dataset.rm); drawKPh(); } });
+$('#kPhIn').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (const [i, file] of files.entries()) {
+    $('#kPhMsg').textContent = `Ekleniyor ${i + 1}/${files.length}: ${file.name}`;
+    try { const b = await shrink(file), id = uid(), type = b.type || file.type || 'application/octet-stream'; await store.put('files', { id, name: file.name, type, blob: b }); kPhotos.push({ id, name: file.name, type }); kFresh.push(id); drawKPh(); }
+    catch (err) { $('#kPhMsg').textContent = `${file.name} eklenemedi: ${errMsg(err)}`; return; }
+  }
+  $('#kPhMsg').textContent = '';
+});
+$('#fK').addEventListener('submit', async e => {
+  if (e.submitter?.value !== 'ok') return; e.preventDefault(); const f = e.target;
+  const k = { id: editK?.id || uid() };
+  KF.forEach(n => { k[n] = f[n] ? f[n].value.trim() : ''; });
+  k.sampleCode = (S.find(s => s.id === k.sampleId) || {}).code || (editK && !k.sampleId ? editK.sampleCode || '' : '');
+  k.photos = kPhotos; k.createdAt = editK?.createdAt || Date.now(); k.updatedAt = Date.now();
+  if (!['current', 'speed', 'dose', 'temp', 'rh', 'linewidth'].some(n => k[n])) { $('#errK').textContent = 'En az bir ölçüm ya da parametre gir.'; return; }
+  try {
+    const removed = (editK?.photos || []).filter(o => !kPhotos.some(p => p.id === o.id));
+    await putCalib(k); kFresh = []; $('#dlgK').close();
+    for (const r of removed) await delFile(r.id);
+    render();
+  } catch (err) { $('#errK').textContent = errMsg(err); }
+});
+$('#dlgK').addEventListener('close', async () => { const f = kFresh; kFresh = []; for (const id of f) await delFile(id); });
+$('#kDel').addEventListener('click', async () => {
+  const k = editK; if (!k) return;
+  $('#dlgK').close();
+  if (await ask('Kalibrasyonu sil', `${k.date || 'Tarihsiz'} tarihli kalibrasyon (uç ${k.tipId || '—'}) ve ${(k.photos || []).length} dosyası bu cihazdan kalıcı olarak silinecek. Geri alınamaz.`)) {
+    try { await store.del('calibs', k.id); for (const f of k.photos || []) await delFile(f.id); K = K.filter(x => x.id !== k.id); render(); } catch (err) { note(errMsg(err)); }
+  }
+});
+$('#kCsv').addEventListener('click', () => {
+  const c = v => { v = String(v ?? ''); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['tarih', 'numune', 'uc_id', 'operator', 'sicaklik_C', 'bagil_nem_%', 'ortam', 'basinc', 'bias_V', 'akim_pA', 'hiz_um_s', 'doz_nC_cm', 'desen', 'hat_genisligi_nm', 'sonuc', 'notlar'];
+  const lines = [head.join(',')];
+  kRows().sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(k => lines.push([k.date, sCode(k), k.tipId, k.operator, k.temp, k.rh, k.atmosphere, k.pressure, k.bias, k.current, k.speed, k.dose, k.pattern, k.linewidth, RES[k.result] || '', k.notes].map(c).join(',')));
+  deliver(`spl-kalibrasyon-${today()}.csv`, new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }), 'SPL kalibrasyon');
+});
 
 /* ---------- update notice ---------- */
 async function checkVersion() {
@@ -458,7 +620,7 @@ render();
   if (!('indexedDB' in window)) { note('Bu tarayıcı cihazda veri saklamayı desteklemiyor.'); return; }
   try {
     await store.open();
-    [S, P] = await Promise.all([store.all('samples'), store.all('steps')]);
+    [S, P, K] = await Promise.all([store.all('samples'), store.all('steps'), store.all('calibs')]);
     note(''); render();
     const lb = ls.get('pd-lastBackup');
     if (S.length && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Son yedek ${lb} tarihinde alınmış. "Yedek al" ile yenisini almanı öneririm.` : 'Henüz yedek alınmadı. Veriler sadece bu cihazda durduğu için "Yedek al" ile bir yedek alman iyi olur.');
