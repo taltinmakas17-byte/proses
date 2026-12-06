@@ -96,7 +96,7 @@ input[type=checkbox]{width:auto;min-height:0}
 .blank{max-width:560px;margin:40px auto;text-align:center;color:var(--mut)}
 .blank h2{color:var(--ink);font-size:28px;line-height:1.1;margin:0 0 10px}
 .blank .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-@media(max-width:600px){.top{padding-bottom:10px;gap:8px}.top .srch{order:3;flex-basis:100%;max-width:none}.tools{flex-wrap:nowrap;gap:4px}.tools button{padding:6px 9px;font-size:14px;min-height:40px}.lg{display:none}.th{grid-template-columns:1fr}.th .acts{justify-content:flex-start}.step{grid-template-columns:1fr}.sa{flex-direction:row;flex-wrap:wrap}.top h1{font-size:21px}}
+@media(max-width:600px){.top{padding-bottom:10px;gap:8px}.top .srch{order:3;flex-basis:100%;max-width:none}.tools{flex-wrap:wrap;gap:4px}.tools button{padding:6px 9px;font-size:14px;min-height:40px;white-space:nowrap}.lg{display:none}.th{grid-template-columns:1fr}.th .acts{justify-content:flex-start}.step{grid-template-columns:1fr}.sa{flex-direction:row;flex-wrap:wrap}.top h1{font-size:21px}}
 
 .cmp{padding:20px max(4vw,16px) 60px}
 .cmpbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin-bottom:16px}
@@ -121,6 +121,8 @@ td.nt{max-width:280px;color:var(--mut)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .grp{grid-column:1/-1;font-weight:600;font-size:15px;margin-top:6px;padding-top:10px;border-top:1px solid var(--line)}
 .grp:first-child{border-top:0;margin-top:0;padding-top:0}
+.sync-ok{border-color:#1b1600!important}
+.sync-warn{background:#1b1600!important;color:var(--y)!important}
 .linkb{min-height:0;padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;font-size:14px}
 
 dialog{border:1px solid var(--line);border-radius:14px;padding:0;width:min(720px,94vw);background:var(--bg);color:var(--ink)}
@@ -154,6 +156,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <button id="exportBtn">Yedek<span class="lg"> al</span></button>
     <button id="settingsBtn" aria-label="Ayarlar">Ayarlar</button>
     <button id="installBtn" hidden>Uygulamayı kur</button>
+    <button id="syncBtn" hidden title="Google Drive senkronu"></button>
   </div>
 </header>
 <nav class="tabs"><a href="#numuneler" id="tabS">Numuneler</a><a href="#karsilastir" id="tabC">Karşılaştır</a><a href="#kalibrasyon" id="tabK">Kalibrasyon</a></nav>
@@ -290,6 +293,9 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   <h2 class="dh">Ayarlar</h2>
   <div class="db">
     <label class="full">Adın (yeni numune ve adımlarda varsayılan sorumlu/operatör)<input name="me" placeholder="ör. Taner"></label>
+    <div class="full"><b>Google Drive yedeği ve senkron</b>
+      <p class="hint" id="gDrive"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="pri" id="gConnect">Google Drive'a bağlan</button><button type="button" id="gSyncNow" hidden>Şimdi senkronize et</button><button type="button" id="gDisconnect" hidden>Bağlantıyı kes</button></div></div>
     <div class="full"><b>Depolama</b><p class="hint" id="gStore"></p><button type="button" id="gPersist" style="margin-top:6px">Verileri kalıcı olarak sakla</button></div>
     <div class="full"><b>Uygulamayı kur</b>
       <p class="hint">Android / Chrome / Edge: tarayıcı menüsünden "Uygulamayı yükle" ya da "Ana ekrana ekle".<br>iPhone / iPad: Safari'de Paylaş düğmesi → "Ana Ekrana Ekle".<br>Mac (Safari): Dosya → "Dock'a Ekle".</p></div>
@@ -300,6 +306,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 
 <dialog id="dlgL" style="width:min(1100px,96vw)"><form method="dialog"><div style="padding:12px"><img id="lbImg" alt=""></div><div class="df"><span id="lbName" class="l hint" style="align-self:center"></span><button value="x">Kapat</button></div></form></dialog>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

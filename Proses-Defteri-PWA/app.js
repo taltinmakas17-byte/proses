@@ -1,7 +1,7 @@
 /* Proses Defteri · çevrimdışı PWA. Veriler IndexedDB'de, yalnızca bu cihazda. */
 'use strict';
 {
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const low = s => String(s ?? '').toLocaleLowerCase('tr');
@@ -58,8 +58,8 @@ const store = {
   },
   all(n) { return this.run(n, 'readonly', s => s.getAll()); },
   get(n, id) { return this.run(n, 'readonly', s => s.get(id)); },
-  put(n, v) { return this.run(n, 'readwrite', s => { s.put(v); }); },
-  del(n, id) { return this.run(n, 'readwrite', s => { s.delete(id); }); }
+  put(n, v) { return this.run(n, 'readwrite', s => { s.put(v); }).then(() => { if (SYNCED.includes(n) && !inSync) { untomb(v.id); scheduleSync(); } }); },
+  del(n, id) { return this.run(n, 'readwrite', s => { s.delete(id); }).then(() => { if (SYNCED.includes(n) && !inSync) { tomb(id); scheduleSync(); } }); }
 };
 
 let S = [], P = [], K = [], sel = null, kSortK = 'date', kSortD = -1, q = '', cmpType = 'RIE / kuru aşındırma', sortK = 'date', sortD = -1;
@@ -447,7 +447,7 @@ $('#settingsBtn').addEventListener('click', async () => {
   let per = false; try { per = await navigator.storage.persisted(); } catch {}
   txt += per ? ' Kalıcı depolama açık: tarayıcı yer açmak için bu verileri kendiliğinden silmez.' : ' Kalıcı depolama kapalı: tarayıcı yer darlığında verileri silebilir. Aşağıdaki düğmeyle açmayı dene ve yine de düzenli yedek al.';
   const lb = ls.get('pd-lastBackup'); txt += lb ? ` Son yedek: ${lb}.` : ' Henüz yedek alınmadı.';
-  $('#gStore').textContent = txt; $('#gPersist').hidden = per;
+  $('#gStore').textContent = txt; $('#gPersist').hidden = per; renderDriveSettings();
   $('#gVer').textContent = `Sürüm ${VERSION}`;
   $('#dlgG').showModal();
 });
@@ -595,6 +595,161 @@ $('#kCsv').addEventListener('click', () => {
   deliver(`spl-kalibrasyon-${today()}.csv`, new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }), 'SPL kalibrasyon');
 });
 
+/* ---------- Google Drive senkronu ---------- */
+const SYNCED = ['samples', 'steps', 'calibs'];
+const CLIENT_ID = (window.PD_CONFIG && window.PD_CONFIG.googleClientId) || '';
+const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+let inSync = false, syncing = false, syncTimer = null, syncAgain = false;
+const getJSON = (k, d) => { try { return JSON.parse(ls.get(k) || 'null') ?? d; } catch { return d; } };
+const tombs = () => getJSON('pd-tombs', {});
+function tomb(id) { const t = tombs(); t[id] = Date.now(); ls.set('pd-tombs', JSON.stringify(t)); }
+function untomb(id) { const t = tombs(); if (id in t) { delete t[id]; ls.set('pd-tombs', JSON.stringify(t)); } }
+const driveOn = () => !!CLIENT_ID && ls.get('pd-gOn') === '1';
+const GD = {
+  token: null, exp: 0, loading: null,
+  restore() { const t = getJSON('pd-gTok', null); if (t && t.e > Date.now() + 60e3) { this.token = t.t; this.exp = t.e; } },
+  valid() { return !!this.token && Date.now() < this.exp - 60e3; },
+  lib() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    if (!this.loading) this.loading = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+      s.onload = () => res(); s.onerror = () => { this.loading = null; rej(new Error('Google bağlantısı yüklenemedi. İnternet bağlantını kontrol et.')); };
+      document.head.appendChild(s);
+    });
+    return this.loading;
+  },
+  async auth(interactive) {
+    if (this.valid()) return this.token;
+    if (!interactive) throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true });
+    await this.lib();
+    return new Promise((res, rej) => {
+      const c = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID, scope: SCOPE, prompt: '',
+        callback: r => {
+          if (r.error) return rej(new Error('Google izni alınamadı: ' + r.error));
+          if (google.accounts.oauth2.hasGrantedAllScopes && !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(new Error('Drive izni verilmedi. Bağlanırken izin kutusunu işaretlemen gerekiyor.'));
+          this.token = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+          ls.set('pd-gTok', JSON.stringify({ t: this.token, e: this.exp })); res(this.token);
+        },
+        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google penceresi kapatıldı.' : e?.type === 'popup_failed_to_open' ? 'Google penceresi açılamadı (açılır pencere engelleyiciyi kontrol et).' : 'Google girişi tamamlanamadı.'))
+      });
+      c.requestAccessToken();
+    });
+  },
+  async api(path, opt = {}) {
+    if (!this.valid()) throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true });
+    const r = await fetch('https://www.googleapis.com' + path, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + this.token } });
+    if (r.status === 401) { this.token = null; ls.set('pd-gTok', ''); throw Object.assign(new Error('Drive oturumunun süresi doldu.'), { auth: true }); }
+    if (!r.ok) throw new Error(`Drive hatası ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    return r;
+  },
+  async list() {
+    const out = []; let pt = '';
+    do {
+      const j = await (await this.api(`/drive/v3/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files(id,name)${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`)).json();
+      out.push(...(j.files || [])); pt = j.nextPageToken || '';
+    } while (pt);
+    return out;
+  },
+  async get(id) { return this.api(`/drive/v3/files/${encodeURIComponent(id)}?alt=media`); },
+  async put(name, blob, id) {
+    const fd = new FormData();
+    fd.append('metadata', new Blob([JSON.stringify(id ? {} : { name, parents: ['appDataFolder'] })], { type: 'application/json' }));
+    fd.append('file', blob);
+    const url = id ? `/upload/drive/v3/files/${encodeURIComponent(id)}?uploadType=multipart&fields=id` : '/upload/drive/v3/files?uploadType=multipart&fields=id';
+    return (await this.api(url, { method: id ? 'PATCH' : 'POST', body: fd })).json();
+  }
+};
+function mergeList(local, remote, tb) {
+  const m = new Map();
+  for (const r of [...(Array.isArray(remote) ? remote : []), ...local]) {
+    if (!r || typeof r.id !== 'string') continue;
+    const cur = m.get(r.id);
+    if (!cur || (Number(r.updatedAt) || 0) > (Number(cur.updatedAt) || 0)) m.set(r.id, r);
+  }
+  for (const [id, r] of m) if (tb[id] && tb[id] >= (Number(r.updatedAt) || 0)) m.delete(id);
+  return [...m.values()];
+}
+async function applyMerged(name, cur, merged) {
+  const want = new Map(merged.map(r => [r.id, r]));
+  for (const r of cur) if (!want.has(r.id)) { await store.del(name, r.id); for (const f of r.photos || []) await delFile(f.id); }
+  for (const r of merged) { const c = cur.find(x => x.id === r.id); if (!c || (Number(c.updatedAt) || 0) !== (Number(r.updatedAt) || 0)) await store.put(name, r); }
+}
+function syncUI(state, text) {
+  const b = $('#syncBtn');
+  if (!driveOn()) { b.hidden = true; return; }
+  b.hidden = false; b.disabled = state === 'busy';
+  b.className = state === 'warn' ? 'sync-warn' : 'sync-ok';
+  b.textContent = text || lastSyncText();
+}
+function lastSyncText() { const t = Number(ls.get('pd-lastSync')); if (!t) return 'Drive: henüz yok'; const d = new Date(t); return `Drive ✓ ${d.toLocaleDateString('tr') === new Date().toLocaleDateString('tr') ? '' : d.toLocaleDateString('tr', { day: 'numeric', month: 'short' }) + ' '}${d.toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' })}`; }
+function scheduleSync() { if (!driveOn() || !GD.valid()) { if (driveOn()) syncUI('warn', 'Drive: senkronize et'); return; } clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 4000); }
+async function sync(interactive) {
+  if (!driveOn()) return;
+  if (syncing) { syncAgain = true; return; }
+  if (!navigator.onLine) { syncUI('warn', 'Drive: çevrimdışı'); return; }
+  syncing = true; syncUI('busy', 'Senkronize ediliyor…');
+  try {
+    await GD.auth(interactive);
+    const files = await GD.list();
+    const snap = files.find(f => f.name === 'defter.json');
+    let remote = {};
+    if (snap) { try { remote = await (await GD.get(snap.id)).json(); } catch { remote = {}; } }
+    const tb = { ...(obj(remote.tombs) ? remote.tombs : {}) };
+    for (const [id, t] of Object.entries(tombs())) tb[id] = Math.max(tb[id] || 0, t);
+    ls.set('pd-tombs', JSON.stringify(tb));
+    const mS = mergeList(S, remote.samples, tb), mP = mergeList(P, remote.steps, tb), mK = mergeList(K, remote.calibs, tb);
+    inSync = true;
+    try {
+      await applyMerged('samples', S, mS); await applyMerged('steps', P, mP); await applyMerged('calibs', K, mK);
+    } finally { inSync = false; }
+    S = mS; P = mP; K = mK;
+    // fotoğraflar: Drive'da f_<id> adıyla bir kere yüklenir, değişmez
+    const remoteF = new Map(files.filter(f => f.name.startsWith('f_')).map(f => [f.name.slice(2), f.id]));
+    const refs = new Map(); for (const r of [...mP, ...mK]) for (const f of r.photos || []) refs.set(f.id, f);
+    let up = 0, down = 0;
+    for (const [id, meta] of refs) {
+      const local = await store.get('files', id);
+      if (local && !remoteF.has(id)) { syncUI('busy', `Fotoğraf yükleniyor ${++up}`); await GD.put('f_' + id, local.blob); }
+      else if (!local && remoteF.has(id)) { syncUI('busy', `Fotoğraf iniyor ${++down}`); const blob = await (await GD.get(remoteF.get(id))).blob(); await store.put('files', { id, name: meta.name || 'dosya', type: meta.type || blob.type, blob }); }
+    }
+    const body = new Blob([JSON.stringify({ app: 'proses-defteri', format: 2, updatedAt: Date.now(), by: me(), samples: mS, steps: mP, calibs: mK, tombs: tb })], { type: 'application/json' });
+    await GD.put('defter.json', body, snap?.id);
+    ls.set('pd-lastSync', String(Date.now()));
+    syncUI('ok', lastSyncText());
+    if (S.length && !S.some(s => s.id === sel)) sel = null;
+    render();
+  } catch (err) {
+    if (err?.auth) syncUI('warn', 'Drive: senkronize et');
+    else { syncUI('warn', 'Drive: hata'); note('Drive senkronu başarısız: ' + (err?.message || err)); }
+    if (interactive && !err?.auth) throw err;
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(); }
+  }
+}
+$('#syncBtn').addEventListener('click', () => sync(true).catch(() => {}));
+function renderDriveSettings() {
+  const on = driveOn();
+  let t;
+  if (!CLIENT_ID) t = 'Henüz yapılandırılmadı: uygulamaya Google Client ID eklenmesi gerekiyor.';
+  else if (!on) t = 'Bağlanınca numuneler, adımlar, kalibrasyonlar ve fotoğraflar kendi Google Drive\'ındaki gizli bir uygulama klasörüne otomatik yedeklenir. Aynı hesapla bağlanan telefon ve bilgisayarların birbiriyle senkron olur. Uygulama Drive\'daki diğer dosyalarını göremez.';
+  else t = `Bağlı. ${lastSyncText().replace('Drive ✓', 'Son senkron:')}. Her değişiklikten birkaç saniye sonra otomatik senkronize edilir. Google oturumu yaklaşık bir saatte bir yenilenir; süresi dolunca üstteki "Drive" düğmesine dokunman yeterli.`;
+  $('#gDrive').textContent = t;
+  $('#gConnect').hidden = on || !CLIENT_ID; $('#gSyncNow').hidden = !on; $('#gDisconnect').hidden = !on;
+}
+$('#gConnect').addEventListener('click', async () => {
+  ls.set('pd-gOn', '1');
+  try { await sync(true); renderDriveSettings(); }
+  catch (err) { if (!ls.get('pd-lastSync')) ls.set('pd-gOn', ''); $('#gDrive').textContent = err?.message || String(err); syncUI(); }
+});
+$('#gSyncNow').addEventListener('click', async () => { try { await sync(true); } catch (err) { $('#gDrive').textContent = err?.message || String(err); } renderDriveSettings(); });
+$('#gDisconnect').addEventListener('click', async () => {
+  if (!await ask('Drive bağlantısını kes', 'Bu cihaz artık Drive ile senkronize olmayacak. Bu cihazdaki veriler ve Drive\'daki yedek silinmez.', 'Bağlantıyı kes')) return;
+  try { if (GD.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(GD.token, () => {}); } catch {}
+  GD.token = null; ls.set('pd-gTok', ''); ls.set('pd-gOn', ''); syncUI(); renderDriveSettings();
+});
+
 /* ---------- update notice ---------- */
 async function checkVersion() {
   try {
@@ -622,8 +777,11 @@ render();
     await store.open();
     [S, P, K] = await Promise.all([store.all('samples'), store.all('steps'), store.all('calibs')]);
     note(''); render();
+    GD.restore();
+    if (driveOn()) { if (GD.valid()) sync(false); else syncUI('warn', 'Drive: senkronize et'); }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && driveOn() && GD.valid() && Date.now() - Number(ls.get('pd-lastSync') || 0) > 60e3) sync(false); });
     const lb = ls.get('pd-lastBackup');
-    if (S.length && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Son yedek ${lb} tarihinde alınmış. "Yedek al" ile yenisini almanı öneririm.` : 'Henüz yedek alınmadı. Veriler sadece bu cihazda durduğu için "Yedek al" ile bir yedek alman iyi olur.');
+    if (S.length && !driveOn() && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Son yedek ${lb} tarihinde alınmış. "Yedek al" ile yenisini almanı öneririm.` : 'Henüz yedek alınmadı. Veriler sadece bu cihazda durduğu için "Yedek al" ile bir yedek alman iyi olur.');
   } catch (err) { note('Defter açılamadı: ' + (err?.message || err)); }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     try {

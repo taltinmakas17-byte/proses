@@ -40,6 +40,14 @@ Adresi ekip arkadaşlarına gönder. Her biri kendi cihazında şöyle kurar:
 
 **Kalibrasyon** sekmesinde her FE-SPL kalibrasyon denemesi ayrı kayıt olarak tutulur: ortam şartları (sıcaklık, nem, ortam, basınç), uç ID, bias, akım setpoint, yazım hızı, doz, ölçülen hat genişliği, sonuç ve SEM/AFM görüntüleri. Doz, akım ve hızdan otomatik hesaplanır: doz [nC/cm] = 10 × I [pA] / v [µm/s]. İstenirse elle değiştirilebilir. Kayıt bir numuneye bağlanabilir. Doz–hat genişliği grafiği numune ve uca göre filtrelenebilir. Tablo CSV olarak indirilebilir.
 
+## Google Drive senkronu
+
+Ayarlar → **Google Drive'a bağlan**. Bağlanınca her değişiklik birkaç saniye içinde kişinin kendi Google Drive'ındaki gizli uygulama klasörüne (appDataFolder) yedeklenir. Aynı Google hesabıyla bağlanan telefon ve bilgisayarlar birbiriyle senkron olur. Uygulama Drive'daki diğer dosyaları göremez. Kullanılan izin `drive.appdata` (hassas olmayan izin).
+
+- Google oturumu yaklaşık bir saat geçerli. Süresi dolunca üstteki **Drive** düğmesi "senkronize et" olur, dokunmak yeterli.
+- Aynı kayıt iki cihazda değiştirilirse en son değiştirilen sürüm kalır. Silinen kayıtlar diğer cihazlardan da silinir.
+- Google Client ID `config.js` dosyasında. Google Cloud'da yetkili kaynaklar (Authorized JavaScript origins) listesinde `https://taltinmakas17-byte.github.io` olmalı.
+
 ## 4. Yedek
 
 Veriler sadece cihazda durduğu için, tarayıcı verisi silinirse ya da cihaz kaybolursa veriler de gider.
