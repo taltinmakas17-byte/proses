@@ -1,0 +1,53 @@
+# Proses Defteri: kurulum
+
+Proses Defteri bir PWA (Progressive Web App). Bir web adresinden açılıyor ve oradan telefona ya da bilgisayara uygulama olarak kuruluyor. Mağaza gerekmiyor. Kurulduktan sonra internetsiz de çalışıyor. Veriler yalnızca o cihazda saklanıyor, hiçbir sunucuya gitmiyor.
+
+## 1. Bir kere yayınla (5 dakika)
+
+Uygulamanın kurulabilmesi için klasörün **HTTPS** bir adreste durması gerekiyor. Ücretsiz iki yol var.
+
+**A) GitHub Pages (kalıcı, önerilen)**
+1. github.com'da yeni bir repo aç, örneğin `proses-defteri` (Public).
+2. "Add file → Upload files" ile bu klasördeki her şeyi yükle (`index.html`, `app.js`, `sw.js`, `manifest.webmanifest`, `icons/` klasörü).
+3. Settings → Pages → Source: "Deploy from a branch", Branch: `main` / `(root)` → Save.
+4. 1–2 dakika sonra adres hazır: `https://<kullanıcı-adın>.github.io/proses-defteri/`
+
+**B) Netlify Drop (en hızlısı)**
+1. app.netlify.com/drop adresini aç.
+2. Bu klasörü sürükleyip bırak. Adres hemen oluşur.
+3. Sitenin silinmemesi için ücretsiz hesap açıp siteyi hesabına bağla.
+
+Yayınladığın adres herkese açık olur, ama yayınlanan şey sadece boş uygulama. Kimsenin verisi o adreste durmaz; her kişinin verisi kendi cihazında kalır.
+
+## 2. Cihazlara kur
+
+Adresi ekip arkadaşlarına gönder. Her biri kendi cihazında şöyle kurar:
+
+- **iPhone / iPad:** Adresi **Safari**'de aç → Paylaş düğmesi → **Ana Ekrana Ekle**
+- **Android:** Chrome'da aç → menü (⋮) → **Uygulamayı yükle** ya da **Ana ekrana ekle**
+- **Windows / Mac / Linux (Chrome, Edge):** Adres çubuğunun sağındaki kurulum simgesi ya da sayfadaki **Uygulamayı kur** düğmesi
+- **Mac (Safari):** Dosya → **Dock'a Ekle**
+
+İlk açılışta Ayarlar'dan adını gir. Yeni numune ve adımlarda sorumlu/operatör olarak bu ad kullanılır.
+
+## 3. Ekip içinde paylaşım
+
+- Numuneyi açıp **Paylaş**'a bas. Telefonda WhatsApp, e-posta gibi paylaşım menüsü açılır, bilgisayarda `.json` dosyası iner.
+- Karşı taraf **İçe aktar** ile dosyayı seçer. Numune, adımları ve fotoğraflarıyla birlikte onun defterine eklenir.
+- Aynı numune tekrar gönderilirse daha yeni olan sürüm eskisinin yerine geçer. Hiçbir kayıt kendiliğinden silinmez.
+
+## 4. Yedek
+
+Veriler sadece cihazda durduğu için, tarayıcı verisi silinirse ya da cihaz kaybolursa veriler de gider.
+
+- **Yedek al → Tam yedek · JSON** ile düzenli yedek al ve dosyayı Drive, OneDrive ya da benzeri bir yere koy. Uygulama 14 günden eski yedeklerde hatırlatma gösterir.
+- Yeni bir cihazda: uygulamayı kur → **İçe aktar** → yedek dosyasını seç.
+- Ayarlar'daki **Verileri kalıcı olarak sakla** düğmesi, tarayıcının yer açmak için verileri silmesini engeller. Özellikle iPhone'da uygulamayı ana ekrana kurmak bu açıdan önemli.
+
+## Güncelleme yayınlamak
+
+Dosyaları değiştirdikten sonra `sw.js` içindeki `CACHE = 'pd-v1'` değerini `pd-v2` gibi artır ve dosyaları yeniden yükle. Cihazlar güncellemeyi bir sonraki açılışta alır, ikinci açılışta gösterir. Veriler etkilenmez.
+
+## Claude'daki eski defterden taşıma
+
+Claude içindeki Proses Defteri sayfasında **Yedek al → Tam yedek · JSON** ile dosyayı indir, sonra bu uygulamada **İçe aktar** ile yükle. Numuneler ve adımlar taşınır. O sayfaya yüklenmiş fotoğraflar taşınmaz, onları yeniden eklemen gerekir.
