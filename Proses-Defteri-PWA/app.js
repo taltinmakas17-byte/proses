@@ -1,7 +1,7 @@
 /* Proses Defteri · çevrimdışı PWA. Veriler IndexedDB'de, yalnızca bu cihazda. */
 'use strict';
 {
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const low = s => String(s ?? '').toLocaleLowerCase('tr');
@@ -433,6 +433,25 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 $('#installBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; $('#installBtn').hidden = true; });
 addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
 
+/* ---------- update notice ---------- */
+async function checkVersion() {
+  try {
+    const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) return;
+    const v = (await r.json()).version;
+    if (typeof v === 'string' && v !== VERSION) showUpdate(v);
+  } catch {}
+}
+function showUpdate(v) {
+  const n = $('#note'); if (n.querySelector('button')) return; n.textContent = `Yeni sürüm hazır (${v}). `;
+  const b = document.createElement('button'); b.textContent = 'Yenile'; b.className = 'pri'; b.style.cssText = 'min-height:36px;padding:4px 14px;margin-left:6px';
+  b.addEventListener('click', async () => {
+    b.disabled = true; b.textContent = 'Güncelleniyor…';
+    try { await Promise.all(['./', './index.html', './app.js'].map(u => fetch(u, { cache: 'reload' }))); } catch {}
+    setTimeout(() => location.reload(), 900);
+  });
+  n.appendChild(b);
+}
+
 /* ---------- start ---------- */
 render();
 (async () => {
@@ -445,7 +464,11 @@ render();
     if (S.length && (!lb || (Date.now() - new Date(lb + 'T12:00').getTime()) > 14 * 864e5)) note(lb ? `Son yedek ${lb} tarihinde alınmış. "Yedek al" ile yenisini almanı öneririm.` : 'Henüz yedek alınmadı. Veriler sadece bu cihazda durduğu için "Yedek al" ile bir yedek alman iyi olur.');
   } catch (err) { note('Defter açılamadı: ' + (err?.message || err)); }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    try { await navigator.serviceWorker.register('sw.js'); } catch {}
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); checkVersion(); } });
+    } catch {}
+    checkVersion();
   }
 })();
 }

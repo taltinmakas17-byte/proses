@@ -46,7 +46,7 @@ Veriler sadece cihazda durduğu için, tarayıcı verisi silinirse ya da cihaz k
 
 ## Güncelleme yayınlamak
 
-Dosyaları değiştirdikten sonra `sw.js` içindeki `CACHE = 'pd-v1'` değerini `pd-v2` gibi artır ve dosyaları yeniden yükle. Cihazlar güncellemeyi bir sonraki açılışta alır, ikinci açılışta gösterir. Veriler etkilenmez.
+Her yeni sürümde üç yer aynı anda değişir: `app.js` içindeki `VERSION`, `version.json` ve `sw.js` içindeki `CACHE` adı. Dosyalar GitHub'a yüklendikten birkaç dakika sonra, uygulamayı açan herkes üstte "Yeni sürüm hazır" uyarısı görür ve **Yenile**'ye basar. Veriler etkilenmez.
 
 ## Claude'daki eski defterden taşıma
 
